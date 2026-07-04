@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Claude Code hook that sets a colored circle prefix (🔴 working, 🟡 waiting,
-🟢 idle) on the tmux window name. Human-facing docs live in README.md; this
-file records the gotchas you cannot infer from the code.
+Claude Code hook and OpenCode plugin that set a colored circle prefix (🔴
+working, 🟡 waiting, 🟢 idle) on the tmux window name. Human-facing docs live
+in README.md; this file records the gotchas you cannot infer from the code.
 
-## Design constraints
+## Design constraints (Claude Code)
 
 - Claude Code has no "permission resolved" hook. The catch-all
   `PostToolUse -> working` registration is what flips the window back to red
@@ -24,6 +24,33 @@ file records the gotchas you cannot infer from the code.
 - The script drains stdin unconditionally so the hook pipe never blocks
   Claude Code, and only when stdin is not a tty so manual runs do not hang.
 
+## Design constraints (OpenCode, verified on v1.17)
+
+- Plugins load from `{plugin,plugins}/*.{js,ts}` in every config dir
+  (`$XDG_CONFIG_HOME/opencode` respected); the installer prefers an existing
+  `plugins/` dir, else creates `plugin/`. Plugins run in-process (Bun), no
+  sandbox, full `process.env` (TMUX/TMUX_PANE inherited).
+- The `permission.ask` PLUGIN HOOK is vestigial (typed in @opencode-ai/plugin
+  but never triggered in v1.17 source); use the `permission.asked` /
+  `permission.replied` EVENTS instead. Same story for the
+  `experimental.hook` config (`session_completed`/`file_edited`): still in
+  the schema, no call sites. Do not build on either.
+- `message.updated` RE-FIRES for a user message when its record is finalized
+  at turn end, which flips the fresh idle back to working. Dedupe by
+  `properties.info.id` (first sighting only). This bug was hit live.
+- `session.status` payload shape varies across versions (`status` string vs
+  `{type}` object); map only known values (busy/retry/idle) and ignore the
+  rest, never default unknown shapes to working.
+- Cleanup: use the `dispose` hook AND `process.on("exit")`; in an exit
+  handler only synchronous work runs, so use `execFileSync`, not `spawn`
+  (async spawn never launched, verified live). Nothing fires on SIGKILL.
+- Subagent/child sessions are real sessions (`session.created` with
+  `properties.info.parentID`) and emit their own `session.idle`; without
+  filtering, a child finishing flips the window green mid-work.
+- The TUI sets the terminal title (`OC | <session title>`) on every route
+  change; under tmux that renames the window only if `allow-rename` is on
+  (off by default). `OPENCODE_DISABLE_TERMINAL_TITLE=1` disables it.
+
 ## install.sh
 
 - Idempotency keys on the literal filename `claude-tmux-status.sh` inside
@@ -41,6 +68,10 @@ file records the gotchas you cannot infer from the code.
   server and scratch `$HOME` dirs for the installer). Pane ids are
   server-global, so targeting a scratch session's pane from another session
   works.
+- Driving a real `opencode` in a scratch tmux pane: same paste gotcha as
+  claude (send prompt text and Enter separately); quit with two C-c; use
+  `CLAUDE_TMUX_STATUS_DEBUG` to see exactly which states the plugin set and
+  when, it is how the message.updated re-fire bug was found.
 - Driving a real `claude` in a scratch tmux pane for e2e:
   - Sleep ~3s after `tmux new-session`; zsh init can swallow early
     `send-keys`.

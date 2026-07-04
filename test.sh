@@ -15,7 +15,7 @@ fi
 
 cleanup() {
   tmux kill-session -t "$SESSION" 2>/dev/null
-  rm -rf "${FAKEHOME:-}" "${FAKEHOME2:-}"
+  rm -rf "${FAKEHOME:-}" "${FAKEHOME2:-}" "${FAKEHOME3:-}"
 }
 trap cleanup EXIT
 
@@ -102,7 +102,7 @@ count_ours() { # count_ours <settings-file>
 
 # Fresh HOME: no settings.json at all.
 FAKEHOME=$(mktemp -d)
-HOME="$FAKEHOME" "$INSTALL" >/dev/null
+HOME="$FAKEHOME" "$INSTALL" claude >/dev/null
 assert "install copies executable script" "yes" \
   "$([[ -x "$FAKEHOME/.claude/hooks/claude-tmux-status.sh" ]] && printf 'yes')"
 assert "install registers 8 hook entries" "8" "$(count_ours "$FAKEHOME/.claude/settings.json")"
@@ -111,10 +111,10 @@ assert "install points entries at installed copy" "8" \
      '[.hooks[][] | .hooks[] | select(.command | startswith($p))] | length' \
      "$FAKEHOME/.claude/settings.json")"
 
-HOME="$FAKEHOME" "$INSTALL" >/dev/null
+HOME="$FAKEHOME" "$INSTALL" claude >/dev/null
 assert "reinstall is idempotent" "8" "$(count_ours "$FAKEHOME/.claude/settings.json")"
 
-HOME="$FAKEHOME" "$INSTALL" --uninstall >/dev/null
+HOME="$FAKEHOME" "$INSTALL" claude --uninstall >/dev/null
 assert "uninstall removes empty hooks key" "false" \
   "$(jq 'has("hooks")' "$FAKEHOME/.claude/settings.json")"
 assert "uninstall removes script" "yes" \
@@ -127,7 +127,7 @@ printf '%s' '{"permissions":{"allow":["Bash(ls *)"]},"hooks":{"PreToolUse":[{"ma
   > "$FAKEHOME2/dotfiles/settings.json"
 ln -s "$FAKEHOME2/dotfiles/settings.json" "$FAKEHOME2/.claude/settings.json"
 
-HOME="$FAKEHOME2" "$INSTALL" >/dev/null
+HOME="$FAKEHOME2" "$INSTALL" claude >/dev/null
 assert "settings symlink is preserved" "yes" \
   "$([[ -L "$FAKEHOME2/.claude/settings.json" ]] && printf 'yes')"
 assert "foreign hooks survive install" "1" \
@@ -139,10 +139,43 @@ assert "other settings keys survive" "true" \
   "$(jq '.permissions.allow == ["Bash(ls *)"]' "$FAKEHOME2/.claude/settings.json")"
 assert "install registers 8 entries when merging" "8" "$(count_ours "$FAKEHOME2/.claude/settings.json")"
 
-HOME="$FAKEHOME2" "$INSTALL" --uninstall >/dev/null
+HOME="$FAKEHOME2" "$INSTALL" claude --uninstall >/dev/null
 assert "uninstall keeps foreign hooks" "1" \
   "$(jq '.hooks.PreToolUse | length' "$FAKEHOME2/.claude/settings.json")"
 assert "uninstall removes only our entries" "0" "$(count_ours "$FAKEHOME2/.claude/settings.json")"
+
+# OpenCode and both targets.
+FAKEHOME3=$(mktemp -d)
+OC="$FAKEHOME3/.config/opencode"
+
+HOME="$FAKEHOME3" "$INSTALL" opencode >/dev/null
+assert "opencode install creates plugin" "yes" \
+  "$([[ -f "$OC/plugin/tmux-status.js" ]] && printf 'yes')"
+assert "opencode install copies executable script" "yes" \
+  "$([[ -x "$OC/plugin/tmux-status/claude-tmux-status.sh" ]] && printf 'yes')"
+assert "opencode install leaves claude alone" "yes" \
+  "$([[ ! -e "$FAKEHOME3/.claude/settings.json" ]] && printf 'yes')"
+
+HOME="$FAKEHOME3" "$INSTALL" opencode --uninstall >/dev/null
+assert "opencode uninstall removes plugin and script" "yes" \
+  "$([[ ! -e "$OC/plugin/tmux-status.js" && ! -e "$OC/plugin/tmux-status" ]] && printf 'yes')"
+
+# An existing plural plugins/ dir is preferred (some setups use it).
+mkdir -p "$OC/plugins"
+HOME="$FAKEHOME3" "$INSTALL" opencode >/dev/null
+assert "opencode install prefers existing plugins dir" "yes" \
+  "$([[ -f "$OC/plugins/tmux-status.js" ]] && printf 'yes')"
+
+HOME="$FAKEHOME3" "$INSTALL" both >/dev/null
+assert "both installs claude too" "8" "$(count_ours "$FAKEHOME3/.claude/settings.json")"
+
+HOME="$FAKEHOME3" "$INSTALL" claude --uninstall >/dev/null
+assert "claude uninstall leaves opencode plugin" "yes" \
+  "$([[ -f "$OC/plugins/tmux-status.js" ]] && printf 'yes')"
+
+RC=0
+HOME="$FAKEHOME3" "$INSTALL" </dev/null >/dev/null 2>&1 || RC=$?
+assert "no target non-interactively fails" "2" "$RC"
 
 if [[ "$FAILURES" -gt 0 ]]; then
   printf '%d failure(s)\n' "$FAILURES"
