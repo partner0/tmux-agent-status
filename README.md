@@ -1,4 +1,4 @@
-# claude-tmux-status
+# tmux-agent-status
 
 Hooks for Claude Code and OpenCode that prefix the tmux window name with a
 colored circle reflecting the agent's state:
@@ -20,13 +20,12 @@ When the session ends, the circle is removed and the window's
   script to filter notification payloads (macOS: `brew install jq`,
   Debian/Ubuntu: `sudo apt-get install jq`); not needed for an OpenCode-only
   install
-- **bash** 3.2+ (the macOS default is fine)
 
 ## Install
 
 ```sh
-git clone https://github.com/francoistoubol/claude-tmux-status.git
-cd claude-tmux-status
+git clone https://github.com/partner0/tmux-agent-status.git
+cd tmux-agent-status
 ./install.sh            # prompts for claude / opencode / both
 ./install.sh claude     # or pick a target explicitly
 ./install.sh opencode
