@@ -1,8 +1,9 @@
 # AGENTS.md
 
-Claude Code hook and OpenCode plugin that set a colored circle prefix (🔴
-working, 🟡 waiting, 🟢 idle) on the tmux window name. Human-facing docs live
-in README.md; this file records the gotchas you cannot infer from the code.
+Claude Code hook and OpenCode plugin that set an emoji prefix (🧠 working, 💬
+waiting, 📦 idle, 💤 idle-too-long) on the tmux window name. Human-facing docs
+live in README.md; this file records the gotchas you cannot infer from the
+code.
 
 ## Design constraints (Claude Code)
 
@@ -23,6 +24,35 @@ in README.md; this file records the gotchas you cannot infer from the code.
   parameter expansion works bytewise and is intentional.
 - The script drains stdin unconditionally so the hook pipe never blocks
   Claude Code, and only when stdin is not a tty so manual runs do not hang.
+
+## Idle → pause watcher (📦 → 💤, shared by both integrations)
+
+- There is no "idle for N minutes" event from either tool, so setting 📦 also
+  forks a background watcher (`spawn_watcher`) that sleeps `IDLE_PAUSE_SECONDS`
+  (env `CLAUDE_TMUX_IDLE_PAUSE_SECONDS`, default 1800, `0` disables) and then
+  swaps 📦 → 💤. It lives in the shell script, so OpenCode gets it for free by
+  delegating.
+- Correctness rests on a per-pane generation counter (`@claude_status_gen`).
+  Every state change calls `retire_watcher`, which kills the tracked watcher
+  PID and bumps the generation. A watcher captures the generation at spawn and
+  only renames if it still matches on wake AND the name still starts with 📦,
+  so a missed kill or a kill/flip race can never clobber a fresh 🧠.
+- Accumulation guard is kill-on-spawn, not lingering sleepers: at most one
+  live watcher per pane. The watcher unsets `@claude_status_watcher_pid` after
+  it fires (generation still matched → it is the current one), so a later
+  `retire_watcher` never `kill`s a stale/recycled PID. We do NOT poll.
+- Do not switch to tmux `window_activity` for the timer: the TUI redraws
+  (spinner, cursor, "esc to interrupt") count as activity and keep resetting
+  it. Tying the timer to our explicit idle event is what makes it precise.
+- Detach caveats: macOS has no `setsid`, so the watcher is detached with a
+  plain `disown` plus `</dev/null >/dev/null 2>&1` (its own fds, not the hook
+  pipe). bash 3.2 has no `$BASHPID`, so a subshell cannot learn its own PID;
+  that is why cleanup is generation-guarded from the parent-stored `$!`, not
+  self-identified. Non-interactive bash does not SIGHUP bg jobs on exit, so
+  the watcher survives the hook process exiting.
+- The prefix-strip loop only strips the current glyphs (🧠💬📦💤), not the old
+  colored disks. Upgrading in place over a live 🔴/🟡/🟢 window leaves the old
+  prefix stacked; rename the window by hand once (by design, not a bug).
 
 ## Design constraints (OpenCode, verified on v1.17)
 

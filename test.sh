@@ -39,23 +39,23 @@ assert() { # assert <label> <expected> <actual>
 name() { tmux display-message -p -t "$1" '#{window_name}'; }
 
 run "$PANE" working
-assert "working sets red" "🔴testwin" "$(name "$PANE")"
+assert "working sets 🧠" "🧠testwin" "$(name "$PANE")"
 
 run "$PANE" working
-assert "working is idempotent" "🔴testwin" "$(name "$PANE")"
+assert "working is idempotent" "🧠testwin" "$(name "$PANE")"
 
 run "$PANE" waiting '{"message":"Claude needs your permission to use Bash"}'
-assert "permission notification sets yellow" "🟡testwin" "$(name "$PANE")"
+assert "permission notification sets 💬" "💬testwin" "$(name "$PANE")"
 
 run "$PANE" idle
-assert "idle sets green" "🟢testwin" "$(name "$PANE")"
+assert "idle sets 📦" "📦testwin" "$(name "$PANE")"
 
 run "$PANE" waiting '{"message":"Claude is waiting for your input"}'
-assert "idle reminder does not override green" "🟢testwin" "$(name "$PANE")"
+assert "idle reminder does not override 📦" "📦testwin" "$(name "$PANE")"
 
 run "$PANE" working
 run "$PANE" idle '{"source":"compact"}'
-assert "compact SessionStart does not override red" "🔴testwin" "$(name "$PANE")"
+assert "compact SessionStart does not override 🧠" "🧠testwin" "$(name "$PANE")"
 
 run "$PANE" clear
 assert "clear restores bare name" "testwin" "$(name "$PANE")"
@@ -64,10 +64,10 @@ assert "clear keeps automatic-rename off (was off before)" "off" \
 assert "clear removes saved marker" "" \
   "$(tmux show-option -w -t "$PANE" -qv @claude_status_autorename)"
 
-# Legacy prefix with a space (pre-space-removal format) is still stripped.
-tmux rename-window -t "$PANE" "🟢 testwin"
+# A prefix followed by a space is stripped like the unspaced form.
+tmux rename-window -t "$PANE" "📦 testwin"
 run "$PANE" working
-assert "legacy spaced prefix is migrated" "🔴testwin" "$(name "$PANE")"
+assert "spaced prefix is stripped" "🧠testwin" "$(name "$PANE")"
 run "$PANE" clear
 
 # Window 2: default name (automatic-rename active), used for option restore.
@@ -88,6 +88,28 @@ assert "clear restores automatic-rename to unset" "" \
   "$(tmux show-option -w -t "$PANE2" -qv automatic-rename)"
 assert "clear removes saved marker (window 2)" "" \
   "$(tmux show-option -w -t "$PANE2" -qv @claude_status_autorename)"
+
+# Window 3: the idle->pause watcher, with a short timeout so the test is fast.
+tmux new-window -t "$SESSION" -n watchwin
+PANEW=$(tmux list-panes -t "$SESSION" -F '#{pane_id}' | sort | tail -1)
+
+printf '' | CLAUDE_TMUX_IDLE_PAUSE_SECONDS=1 TMUX_PANE="$PANEW" "$SCRIPT" idle
+assert "idle arms watcher, still 📦 immediately" "📦watchwin" "$(name "$PANEW")"
+sleep 2
+assert "watcher swaps 📦 -> 💤 after timeout" "💤watchwin" "$(name "$PANEW")"
+
+# Activity before the timeout retires the watcher, so it never fires.
+printf '' | CLAUDE_TMUX_IDLE_PAUSE_SECONDS=2 TMUX_PANE="$PANEW" "$SCRIPT" idle
+printf '' | TMUX_PANE="$PANEW" "$SCRIPT" working
+sleep 3
+assert "activity retires the watcher (stays 🧠)" "🧠watchwin" "$(name "$PANEW")"
+
+# Disabled with 0: idle never arms a watcher.
+printf '' | CLAUDE_TMUX_IDLE_PAUSE_SECONDS=0 TMUX_PANE="$PANEW" "$SCRIPT" idle
+assert "watcher pid unset when disabled" "" \
+  "$(tmux show-option -w -t "$PANEW" -qv @claude_status_watcher_pid)"
+
+run "$PANEW" clear
 
 # Outside tmux: must be a silent no-op.
 OUT=$(printf '' | TMUX= TMUX_PANE= "$SCRIPT" working 2>&1)

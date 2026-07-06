@@ -1,16 +1,27 @@
 # tmux-agent-status
 
-Hooks for Claude Code and OpenCode that prefix the tmux window name with a
-colored circle reflecting the agent's state:
+Hooks for Claude Code and OpenCode that prefix the tmux window name with an
+emoji reflecting the agent's state:
 
-| Circle | State | Meaning |
-|--------|---------|----------------------------------------------|
-| 🔴 | working | The agent is processing |
-| 🟡 | waiting | The agent needs you (permission dialog, question, plan approval) |
-| 🟢 | idle | Turn finished, ready for input |
+| Icon | State | Meaning |
+|------|---------|----------------------------------------------|
+| 🧠 | working | The agent is processing |
+| 💬 | waiting | The agent needs you (permission dialog, question, plan approval) |
+| 📦 | idle | Turn finished, ready for input |
+| 💤 | paused | Idle for a while (default 30 min); nudges stale sessions |
 
-When the session ends, the circle is removed and the window's
+When the session ends, the icon is removed and the window's
 `automatic-rename` setting is restored to whatever it was before.
+
+## Idle → paused
+
+After a turn ends (📦) and the session sits untouched for
+`IDLE_PAUSE_SECONDS` (default `1800`, i.e. 30 minutes), a background watcher
+swaps the icon to 💤 so you can spot sessions you have walked away from. Any
+activity before then (a new prompt, a tool run, a permission dialog) cancels
+it, and the next idle re-arms a fresh one. Override the delay by exporting
+`CLAUDE_TMUX_IDLE_PAUSE_SECONDS` in the environment the agent starts from; set
+it to `0` to disable 💤 entirely.
 
 ## Requirements
 
@@ -92,7 +103,9 @@ The `tmux-status.js` plugin subscribes to the event bus:
 | `dispose` hook, process exit, `server.instance.disposed` | clear |
 
 Subagent (child) sessions are filtered out so a background agent finishing
-does not flip the window green while the main session is still working.
+does not flip the window to 📦 while the main session is still working. The
+idle → 💤 watcher lives in `claude-tmux-status.sh`, so OpenCode inherits it
+too (plugin load and every idle event delegate to the script).
 
 ## Development
 
@@ -103,16 +116,17 @@ environment the agent starts from; every hook invocation appends a line.
 
 ## Limitations
 
-- Claude Code: after you approve a permission, the window stays 🟡 until that
+- Claude Code: after you approve a permission, the window stays 💬 until that
   tool call finishes (no hook fires on approval); the next `PostToolUse`
-  flips it back to 🔴.
+  flips it back to 🧠.
 - In permissive/auto permission modes most commands run without a dialog, so
-  🟡 mainly appears for questions and plan approvals.
+  💬 mainly appears for questions and plan approvals.
 - Two agent sessions in the same tmux window race on the name; last writer
   wins.
 - The OpenCode TUI sets the terminal title (`OC | <session>`); tmux ignores
   that unless the window's `allow-rename` option is on (it is off by
   default). If your titles fight, set `OPENCODE_DISABLE_TERMINAL_TITLE=1` or
   keep `allow-rename` off.
-- If a process is killed hard (SIGKILL, closed pane), the circle can go
-  stale; the next session in that window fixes it.
+- If a process is killed hard (SIGKILL, closed pane), the icon can go stale
+  and a pending 💤 watcher is orphaned (it wakes, finds nothing to do, and
+  exits); the next session in that window fixes the name.

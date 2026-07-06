@@ -1,6 +1,7 @@
-// OpenCode plugin: reflect OpenCode's state in the tmux window name with a
-// colored circle prefix (🔴 working, 🟡 waiting, 🟢 idle), by delegating to
-// the bundled claude-tmux-status.sh.
+// OpenCode plugin: reflect OpenCode's state in the tmux window name with an
+// emoji prefix (🧠 working, 💬 waiting, 📦 idle, 💤 idle a long time), by
+// delegating to the bundled claude-tmux-status.sh (which also arms the
+// idle->pause watcher, so this plugin gets 💤 for free).
 //
 // Installed by install.sh, which copies this file into the OpenCode plugin
 // directory and the script into ./tmux-status/ next to it. No-op outside tmux.
