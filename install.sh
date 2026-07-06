@@ -258,4 +258,4 @@ else
     printf 'Shared script %s and icon config removed.\n' "$BIN_TARGET"
   fi
 fi
-printf 'Already-running sessions keep their previous config until restarted.\n'
+printf 'Running Claude Code sessions pick up hook changes immediately; running OpenCode sessions after a restart.\n'

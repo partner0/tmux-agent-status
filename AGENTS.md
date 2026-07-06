@@ -47,6 +47,14 @@ cannot infer from the code.
   parameter expansion works bytewise and is intentional.
 - The script drains stdin unconditionally so the hook pipe never blocks
   Claude Code, and only when stdin is not a tty so manual runs do not hang.
+- Claude Code re-resolves hook commands from settings.json at event time; it
+  does NOT snapshot them at session start (verified live: a session started
+  before the ~/.local/bin consolidation began invoking the new path the
+  moment the installer rewrote settings.json, even though its old path had
+  just been deleted). Installer changes therefore hit RUNNING Claude
+  sessions immediately. OpenCode is the opposite: the plugin runs
+  in-process, so a running session keeps the old plugin code and old script
+  path until restarted.
 
 ## Idle → pause watcher (shared by both integrations)
 

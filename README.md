@@ -86,8 +86,10 @@ Claude Code hook entries in `~/.claude/settings.json` (merged with whatever
 hooks you already have), the OpenCode `tmux-status.js` plugin
 (`~/.config/opencode/plugins/` or `plugin/`, whichever exists), and the
 optional `C-a` binding in `~/.tmux.conf` all point at that single copy. After
-that the clone is not referenced anymore, you can delete it. Already-running
-sessions keep their previous config until restarted.
+that the clone is not referenced anymore, you can delete it. Running Claude
+Code sessions pick up the new hook commands immediately (hook commands are
+re-resolved from `settings.json` at event time); running OpenCode sessions
+keep the previous plugin until restarted.
 
 Re-running `./install.sh` is safe and is also the upgrade path: existing
 entries and files are replaced, never duplicated, and installs from the
