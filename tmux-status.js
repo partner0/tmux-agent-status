@@ -1,14 +1,14 @@
 // OpenCode plugin: reflect OpenCode's state in the tmux window name with an
 // emoji prefix (🧠 working, 💬 waiting, 📦 idle, 💤 idle a long time), by
-// delegating to the bundled claude-tmux-status.sh (which also arms the
+// delegating to the shared tmux-agent-status.sh (which also arms the
 // idle->pause watcher, so this plugin gets 💤 for free).
 //
 // Installed by install.sh, which copies this file into the OpenCode plugin
-// directory and the script into ./tmux-status/ next to it. No-op outside tmux.
+// directory and the script to ~/.local/bin (the single copy also used by the
+// Claude Code hooks and the popup picker binding). No-op outside tmux.
 import { spawn, execFileSync } from "node:child_process"
-import { fileURLToPath } from "node:url"
 
-const SCRIPT = fileURLToPath(new URL("./tmux-status/claude-tmux-status.sh", import.meta.url))
+const SCRIPT = `${process.env.HOME}/.local/bin/tmux-agent-status.sh`
 
 export const TmuxStatusPlugin = async () => {
   if (!process.env.TMUX || !process.env.TMUX_PANE) return {}

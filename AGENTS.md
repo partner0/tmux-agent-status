@@ -1,9 +1,11 @@
 # AGENTS.md
 
 Claude Code hook and OpenCode plugin that set an emoji prefix (🧠 working, 💬
-waiting, 📦 idle, 💤 idle-too-long) on the tmux window name. Human-facing docs
-live in README.md; this file records the gotchas you cannot infer from the
-code.
+waiting, 📦 idle, 💤 idle-too-long) on the tmux window name, plus a popup
+picker (`C-a`) over all agent sessions. One script, one installed copy at
+`~/.local/bin/tmux-agent-status.sh`, referenced by the Claude hooks, the
+OpenCode plugin, and the tmux binding. Human-facing docs live in README.md;
+this file records the gotchas you cannot infer from the code.
 
 ## Design constraints (Claude Code)
 
@@ -54,6 +56,44 @@ code.
   colored disks. Upgrading in place over a live 🔴/🟡/🟢 window leaves the old
   prefix stacked; rename the window by hand once (by design, not a bug).
 
+## Picker (inventory / popup / picker subcommands)
+
+- tmux octal-escapes control characters in `list-*` output: a `\x1f` field
+  separator in the format string comes back as the literal text `\037`. Tab
+  is the one control char that passes through, and the OSC title parser
+  rejects control chars, so a tab in the output is always ours. But tab is
+  IFS whitespace in bash (runs collapse, empty fields shift the rest), hence
+  the `x` sentinel prefixed to every field and stripped after `read`.
+- `pane_current_command` is the kernel's `p_comm` (executable image name):
+  symlinks and `exec -a` cannot fake it, and copies of macOS platform
+  binaries (e.g. `/bin/sleep`) are killed by code signing. The tests fake an
+  agent by copying `jq` (not a platform binary; already a dependency) to a
+  file named `opencode`/`claude` and running `jq .` on a tty, which blocks
+  forever.
+- Popups cannot resize once open: the binding runs `popup`, which computes
+  the geometry from the inventory BEFORE `display-popup`. On `R`, if the
+  count changed, the picker schedules `tmux run-shell -b "sleep 0.2; ...
+  popup"` and exits so the popup reopens at the new size.
+- The binding passes `#{client_name}` (run-shell format-expands it) and the
+  script forwards it to `display-popup -c` and `switch-client -c`, so the
+  popup and the jump land on the client that pressed the key even with
+  several attached clients.
+- bash 3.2 (macOS): `read -t` takes whole seconds only, so a bare Esc in the
+  picker quits after a 1s disambiguation wait (arrow keys are instant).
+- The root-table `bind -n C-a` (stealing shell beginning-of-line inside
+  tmux) is a deliberate user choice over `prefix C-a`; do not "fix" it.
+- Rename register is the `@agent_name` window option, by design no state
+  file: names follow the window and die with it (agent sessions die with the
+  tmux server anyway).
+- Title cleanup strips everything up to the first ASCII alphanumeric. That
+  removes `OC | `, Claude's spinner/✳ prefix, AND leading markdown like
+  `**`; a word-based strip loses the first word of `**Review ...` titles
+  (hit live).
+- Windows with a live agent but no status glyph (hook not installed there)
+  are listed last under ▫ (padded with an extra space: ▫ is 1 column, emoji
+  are 2). Stale `OC | ...` titles on plain shells are excluded by the
+  `pane_current_command` check, not the title.
+
 ## Design constraints (OpenCode, verified on v1.17)
 
 - Plugins load from `{plugin,plugins}/*.{js,ts}` in every config dir
@@ -83,14 +123,20 @@ code.
 
 ## install.sh
 
-- Idempotency keys on the literal filename `claude-tmux-status.sh` inside
-  hook commands: every entry referencing it (any path) is stripped before
-  fresh entries are added. That makes reinstall the upgrade path and migrates
-  installs that used to point at a repo checkout.
-- Settings are always written through `realpath`: `~/.claude/settings.json`
-  is commonly a stow symlink, and `mv tmp -> symlink` would silently detach
-  it from the dotfiles repo. Same reason the copied script may physically
-  land inside `~/.dotfiles` when `~/.claude/hooks/` is a folded stow dir.
+- Idempotency keys on the literal filenames `tmux-agent-status.sh` AND the
+  pre-consolidation `claude-tmux-status.sh` inside hook commands and
+  tmux.conf lines: every entry referencing either (any path) is stripped
+  before fresh entries are added. That makes reinstall the upgrade path and
+  migrates old installs (per-target copies in `~/.claude/hooks/` and the
+  OpenCode plugin bundle dir are also deleted on install).
+- Settings and `~/.tmux.conf` are always written through `realpath`: both
+  are commonly stow symlinks, and `mv tmp -> symlink` would silently detach
+  them from the dotfiles repo.
+- The shared `~/.local/bin` copy and the C-a binding are removed only when
+  the LAST target is uninstalled (`claude_installed`/`opencode_installed`
+  probes). The interactive binding prompt only appears in the no-argument
+  flow; scripted installs must pass `--binding` (this keeps test.sh, which
+  passes explicit targets from a tty, prompt-free).
 
 ## Testing
 

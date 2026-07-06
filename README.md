@@ -13,6 +13,9 @@ emoji reflecting the agent's state:
 When the session ends, the icon is removed and the window's
 `automatic-rename` setting is restored to whatever it was before.
 
+An optional popup picker (bound to `C-a`) lists every live agent session
+across all tmux sessions, sorted by status, and jumps between them.
+
 ## Idle → paused
 
 After a turn ends (📦) and the session sits untouched for
@@ -22,6 +25,29 @@ activity before then (a new prompt, a tool run, a permission dialog) cancels
 it, and the next idle re-arms a fresh one. Override the delay by exporting
 `CLAUDE_TMUX_IDLE_PAUSE_SECONDS` in the environment the agent starts from; set
 it to `0` to disable 💤 entirely.
+
+## Session picker
+
+`C-a` (installed with `--binding`, see below) opens a popup in the top-right
+corner listing every window whose first pane runs a Claude Code or OpenCode
+process, sorted 💬 → 📦 → 🧠 → 💤, with live agents whose window carries no
+status icon last (▫). Each line shows the agent's session title; after you
+rename one, it shows `name - title`.
+
+| Key | Action |
+|-----------|----------------------------------------------------------|
+| ↑/↓ or k/j | move |
+| Enter | switch to that window (across tmux sessions) |
+| r | rename the session (stored in the `@agent_name` window option) |
+| R | refresh the list (the popup reopens if the count changed) |
+| q / Esc | close |
+
+Names live in tmux window options, so they follow the window and vanish with
+it; there is no state file. Note the binding is in the root table (no
+prefix): a single keystroke, but it takes `C-a` (beginning-of-line) away from
+shells and REPLs inside tmux. Edit the `bind-key` line in `~/.tmux.conf` to
+pick another key. The binding takes effect after
+`tmux source-file ~/.tmux.conf` or a server restart.
 
 ## Requirements
 
@@ -37,27 +63,31 @@ it to `0` to disable 💤 entirely.
 ```sh
 git clone https://github.com/partner0/tmux-agent-status.git
 cd tmux-agent-status
-./install.sh            # prompts for claude / opencode / both
-./install.sh claude     # or pick a target explicitly
+./install.sh                    # prompts for claude / opencode / both + binding
+./install.sh claude             # or pick a target explicitly
 ./install.sh opencode
-./install.sh both
+./install.sh both --binding     # --binding also adds the C-a picker key
 ```
 
-For Claude Code, the installer copies `claude-tmux-status.sh` to
-`~/.claude/hooks/` and registers the hook entries in
-`~/.claude/settings.json`, merging with whatever hooks you already have. For
-OpenCode, it copies the `tmux-status.js` plugin into the OpenCode plugin
-directory (`~/.config/opencode/plugins/` or `plugin/`, whichever exists) with
-the script next to it. After that the clone is not referenced anymore, you
-can delete it. Already-running sessions keep their previous config until
-restarted.
+The installer copies `tmux-agent-status.sh` once to `~/.local/bin/`; the
+Claude Code hook entries in `~/.claude/settings.json` (merged with whatever
+hooks you already have), the OpenCode `tmux-status.js` plugin
+(`~/.config/opencode/plugins/` or `plugin/`, whichever exists), and the
+optional `C-a` binding in `~/.tmux.conf` all point at that single copy. After
+that the clone is not referenced anymore, you can delete it. Already-running
+sessions keep their previous config until restarted.
 
 Re-running `./install.sh` is safe and is also the upgrade path: existing
-entries and files are replaced, never duplicated. To remove everything:
+entries and files are replaced, never duplicated, and installs from the
+older per-target layout (script copies inside `~/.claude/hooks/` and the
+plugin dir) are migrated. To remove everything:
 
 ```sh
 ./install.sh both --uninstall
 ```
+
+The shared script and the binding are removed when the last target is
+uninstalled.
 
 If your `~/.claude` is symlinked into a dotfiles repo (stow and friends), the
 installer writes through the symlinks instead of replacing them; copied files
@@ -65,9 +95,11 @@ land inside your dotfiles tree, where you may want to track them.
 
 ## How it works
 
-`claude-tmux-status.sh <working|waiting|idle|clear>` renames the tmux window
+`tmux-agent-status.sh <working|waiting|idle|clear>` renames the tmux window
 containing the agent process (via the inherited `$TMUX_PANE`). It is a no-op
-outside tmux.
+outside tmux. The same script also implements the picker: `inventory` prints
+the sorted agent list, `popup` sizes and opens the popup (this is what `C-a`
+runs), and `picker` is the interactive list inside it.
 
 ### Claude Code
 
@@ -130,3 +162,5 @@ environment the agent starts from; every hook invocation appends a line.
 - If a process is killed hard (SIGKILL, closed pane), the icon can go stale
   and a pending 💤 watcher is orphaned (it wakes, finds nothing to do, and
   exits); the next session in that window fixes the name.
+- The picker only inspects each window's first pane; an agent running in a
+  secondary split is not listed.
