@@ -1,20 +1,24 @@
 #!/bin/bash
 # tmux-agent-status: reflect a coding agent's state (Claude Code hooks,
-# OpenCode plugin) in the tmux window name with an emoji prefix, and provide
-# a popup picker to jump between agent sessions.
+# OpenCode plugin) in the tmux window name with an icon prefix, and provide
+# a popup picker to jump between agent sessions. Icons come from icons.conf
+# (defaults: 🔴 working, 🟡 waiting, 🟢 idle, ⚪ idle a long time).
 #
 # Hook states (read the hook JSON from stdin; no-op outside tmux):
-#   working  set the 🧠 prefix
-#   waiting  set the 💬 prefix (skipped for the 60s "waiting for your input"
-#            idle reminder, which would wrongly override the 📦 set by Stop)
-#   idle     set the 📦 prefix (skipped when SessionStart fires for a compact,
-#            which happens mid-turn while Claude is still working) and arm a
-#            background watcher that swaps 📦 -> 💤 after IDLE_PAUSE_SECONDS
+#   working  set the working prefix
+#   waiting  set the waiting prefix (skipped for the 60s "waiting for your
+#            input" idle reminder, which would wrongly override the idle
+#            icon set by Stop)
+#   idle     set the idle prefix (skipped when SessionStart fires for a
+#            compact, which happens mid-turn while Claude is still working)
+#            and arm a background watcher that swaps the icon to paused
+#            after IDLE_PAUSE_SECONDS
 #   clear    remove the prefix and restore the window's automatic-rename
 #
 # Picker (bind a key to `popup`; see install.sh --binding):
-#   inventory  print live agent windows sorted 💬 📦 🧠 💤 then unglyphed,
-#              one per line, tab-separated: sortkey session index id label
+#   inventory  print live agent windows sorted waiting, idle, working,
+#              paused, then unglyphed; one per line, tab-separated:
+#              sortkey session index id label
 #   popup      compute popup geometry from the inventory and open the picker
 #              in a top-right popup; optional arg: client name
 #   picker     the interactive list itself (runs inside the popup):
@@ -23,8 +27,8 @@
 
 set -u
 
-# How long a session may sit idle (📦) before the watcher swaps it to 💤.
-# Override per-environment with CLAUDE_TMUX_IDLE_PAUSE_SECONDS; 0 disables.
+# How long a session may sit idle before the watcher swaps its icon to
+# paused. Override with CLAUDE_TMUX_IDLE_PAUSE_SECONDS; 0 disables.
 IDLE_PAUSE_SECONDS="${CLAUDE_TMUX_IDLE_PAUSE_SECONDS:-1800}"
 
 # Opt-in debug trace: set CLAUDE_TMUX_STATUS_DEBUG to a file path.
@@ -33,11 +37,18 @@ if [[ -n "${CLAUDE_TMUX_STATUS_DEBUG:-}" ]]; then
     "${TMUX:-unset}" "${TMUX_PANE:-unset}" >> "$CLAUDE_TMUX_STATUS_DEBUG"
 fi
 
-WORKING="🧠"
-WAITING="💬"
-IDLE="📦"
-PAUSE="💤"
-NOGLYPH="▫"
+# State icons: built-in defaults, overridden by the first icons.conf found
+# next to this script (repo checkout) or in the XDG config dir (installed;
+# seeded by install.sh). A config may set any subset of the keys.
+ICON_WORKING="🔴"
+ICON_WAITING="🟡"
+ICON_IDLE="🟢"
+ICON_PAUSE="⚪"
+ICON_NONE="▫"
+for _conf in "$(cd "$(dirname "$0")" && pwd)/icons.conf" \
+             "${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agent-status/icons.conf"; do
+  if [[ -r "$_conf" ]]; then . "$_conf"; break; fi
+done
 
 # Field separator. Tab is the only control char tmux does NOT octal-escape in
 # list-* output (\x1f would arrive as the literal text "\037"), and the OSC
@@ -80,11 +91,11 @@ run_inventory() {
     t="${t#"${t%%[A-Za-z0-9]*}"}"
     [[ -n "$t" ]] || t="$title"
     case "$wname" in
-      "$WAITING"*) key=0 glyph="$WAITING" ;;
-      "$IDLE"*)    key=1 glyph="$IDLE" ;;
-      "$WORKING"*) key=2 glyph="$WORKING" ;;
-      "$PAUSE"*)   key=3 glyph="$PAUSE" ;;
-      *)           key=4 glyph="$NOGLYPH " ;;  # pad: ▫ is 1 column, emoji are 2
+      "$ICON_WAITING"*) key=0 glyph="$ICON_WAITING" ;;
+      "$ICON_IDLE"*)    key=1 glyph="$ICON_IDLE" ;;
+      "$ICON_WORKING"*) key=2 glyph="$ICON_WORKING" ;;
+      "$ICON_PAUSE"*)   key=3 glyph="$ICON_PAUSE" ;;
+      *)                key=4 glyph="$ICON_NONE " ;;  # pad: ▫ is 1 column, emoji are 2
     esac
     if [[ -n "$cname" ]]; then
       label="$glyph $cname - $t"
@@ -259,11 +270,12 @@ retire_watcher() {
   printf '%s' "$gen"
 }
 
-# Fork a detached watcher that swaps 📦 -> 💤 after the idle timeout, unless a
-# newer state change bumped the generation (or the window was renamed away from
-# 📦) meanwhile. One sleep, no polling; retire_watcher kills it on any activity.
-# stdio is fully redirected so the backgrounded process never holds the hook
-# pipe open (macOS has no setsid, so we detach with a plain disown).
+# Fork a detached watcher that swaps the idle icon for the paused one after
+# the idle timeout, unless a newer state change bumped the generation (or the
+# window was renamed away from the idle icon) meanwhile. One sleep, no
+# polling; retire_watcher kills it on any activity. stdio is fully redirected
+# so the backgrounded process never holds the hook pipe open (macOS has no
+# setsid, so we detach with a plain disown).
 spawn_watcher() { # spawn_watcher <gen>
   local gen pid
   gen="$1"
@@ -273,7 +285,7 @@ spawn_watcher() { # spawn_watcher <gen>
     [[ "$cur" == "$gen" ]] || exit 0
     name=$(tmux display-message -p -t "$TMUX_PANE" '#{window_name}' 2>/dev/null) || exit 0
     case "$name" in
-      "$IDLE"*) tmux rename-window -t "$TMUX_PANE" "$PAUSE${name#"$IDLE"}" 2>/dev/null || true ;;
+      "$ICON_IDLE"*) tmux rename-window -t "$TMUX_PANE" "$ICON_PAUSE${name#"$ICON_IDLE"}" 2>/dev/null || true ;;
     esac
     # Still the current watcher (gen matched): release our PID slot so a later
     # state change never kills a stale or recycled PID.
@@ -286,18 +298,18 @@ spawn_watcher() { # spawn_watcher <gen>
 
 CIRCLE=""
 case "$STATE" in
-  working) CIRCLE="$WORKING" ;;
+  working) CIRCLE="$ICON_WORKING" ;;
   waiting)
     if printf '%s' "$INPUT" | jq -e '(.message // "") | test("waiting for your input")' >/dev/null 2>&1; then
       exit 0
     fi
-    CIRCLE="$WAITING"
+    CIRCLE="$ICON_WAITING"
     ;;
   idle)
     if printf '%s' "$INPUT" | jq -e '.source == "compact"' >/dev/null 2>&1; then
       exit 0
     fi
-    CIRCLE="$IDLE"
+    CIRCLE="$ICON_IDLE"
     ;;
   clear) ;;
   *) exit 0 ;;
@@ -308,7 +320,7 @@ WINDOW_NAME=$(tmux display-message -p -t "$TMUX_PANE" '#{window_name}') || exit 
 # Strip any existing status prefix to get the bare window name. Both the
 # spaced and unspaced forms are handled so a stray prefix is cleaned up too.
 BASE="$WINDOW_NAME"
-for c in "$WORKING" "$WAITING" "$IDLE" "$PAUSE"; do
+for c in "$ICON_WORKING" "$ICON_WAITING" "$ICON_IDLE" "$ICON_PAUSE"; do
   BASE="${BASE#"$c" }"
   BASE="${BASE#"$c"}"
 done
@@ -347,7 +359,8 @@ if [[ "$NEW_NAME" != "$WINDOW_NAME" ]]; then
   tmux rename-window -t "$TMUX_PANE" "$NEW_NAME"
 fi
 
-# Arm the watcher that swaps 📦 -> 💤 after the session sits idle.
+# Arm the watcher that swaps the idle icon for the paused one after the
+# session sits idle.
 if [[ "$STATE" == "idle" && "$IDLE_PAUSE_SECONDS" =~ ^[0-9]+$ && "$IDLE_PAUSE_SECONDS" -gt 0 ]]; then
   spawn_watcher "$GEN"
 fi

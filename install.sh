@@ -61,11 +61,18 @@ fi
 # --------------------------------------------------------------- shared copy
 
 BIN_TARGET="$HOME/.local/bin/tmux-agent-status.sh"
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agent-status"
+CONF_TARGET="$CONF_DIR/icons.conf"
 
 install_shared() {
   mkdir -p "$(dirname "$BIN_TARGET")"
   cp "$SRC_DIR/tmux-agent-status.sh" "$BIN_TARGET"
   chmod 755 "$BIN_TARGET"
+  # Seed the icon config once; user edits survive reinstalls and upgrades.
+  if [[ ! -e "$CONF_TARGET" ]]; then
+    mkdir -p "$CONF_DIR"
+    cp "$SRC_DIR/icons.conf" "$CONF_TARGET"
+  fi
 }
 
 # ---------------------------------------------------------------- Claude Code
@@ -242,11 +249,13 @@ if [[ "$MODE" == "install" ]]; then
   printf 'This repo is no longer referenced and can be deleted.\n'
 else
   if [[ "$BINDING" -eq 1 ]]; then uninstall_binding; fi
-  # The shared copy and the binding go when the last target is uninstalled.
+  # The shared copy, the icon config, and the binding go when the last target
+  # is uninstalled.
   if ! claude_installed && ! opencode_installed; then
-    rm -f "$BIN_TARGET"
+    rm -f "$BIN_TARGET" "$CONF_TARGET"
+    rmdir "$CONF_DIR" 2>/dev/null || true
     [[ "$BINDING" -eq 0 ]] && uninstall_binding
-    printf 'Shared script %s removed.\n' "$BIN_TARGET"
+    printf 'Shared script %s and icon config removed.\n' "$BIN_TARGET"
   fi
 fi
 printf 'Already-running sessions keep their previous config until restarted.\n'

@@ -8,6 +8,11 @@ SCRIPT="$(cd "$(dirname "$0")" && pwd)/tmux-agent-status.sh"
 SESSION="ccstatus-test-$$"
 FAILURES=0
 
+# Expected icons come from the same config the script itself resolves first
+# (the repo icons.conf next to the script), so the assertions below track
+# whatever the config says instead of hardcoding icons.
+. "$(dirname "$SCRIPT")/icons.conf"
+
 if [[ -z "${TMUX:-}" ]]; then
   printf 'This test must run inside tmux.\n' >&2
   exit 1
@@ -39,23 +44,23 @@ assert() { # assert <label> <expected> <actual>
 name() { tmux display-message -p -t "$1" '#{window_name}'; }
 
 run "$PANE" working
-assert "working sets 🧠" "🧠testwin" "$(name "$PANE")"
+assert "working sets the working icon" "${ICON_WORKING}testwin" "$(name "$PANE")"
 
 run "$PANE" working
-assert "working is idempotent" "🧠testwin" "$(name "$PANE")"
+assert "working is idempotent" "${ICON_WORKING}testwin" "$(name "$PANE")"
 
 run "$PANE" waiting '{"message":"Claude needs your permission to use Bash"}'
-assert "permission notification sets 💬" "💬testwin" "$(name "$PANE")"
+assert "permission notification sets the waiting icon" "${ICON_WAITING}testwin" "$(name "$PANE")"
 
 run "$PANE" idle
-assert "idle sets 📦" "📦testwin" "$(name "$PANE")"
+assert "idle sets the idle icon" "${ICON_IDLE}testwin" "$(name "$PANE")"
 
 run "$PANE" waiting '{"message":"Claude is waiting for your input"}'
-assert "idle reminder does not override 📦" "📦testwin" "$(name "$PANE")"
+assert "idle reminder does not override the idle icon" "${ICON_IDLE}testwin" "$(name "$PANE")"
 
 run "$PANE" working
 run "$PANE" idle '{"source":"compact"}'
-assert "compact SessionStart does not override 🧠" "🧠testwin" "$(name "$PANE")"
+assert "compact SessionStart does not override the working icon" "${ICON_WORKING}testwin" "$(name "$PANE")"
 
 run "$PANE" clear
 assert "clear restores bare name" "testwin" "$(name "$PANE")"
@@ -65,9 +70,9 @@ assert "clear removes saved marker" "" \
   "$(tmux show-option -w -t "$PANE" -qv @claude_status_autorename)"
 
 # A prefix followed by a space is stripped like the unspaced form.
-tmux rename-window -t "$PANE" "📦 testwin"
+tmux rename-window -t "$PANE" "$ICON_IDLE testwin"
 run "$PANE" working
-assert "spaced prefix is stripped" "🧠testwin" "$(name "$PANE")"
+assert "spaced prefix is stripped" "${ICON_WORKING}testwin" "$(name "$PANE")"
 run "$PANE" clear
 
 # Window 2: default name (automatic-rename active), used for option restore.
@@ -94,15 +99,15 @@ tmux new-window -t "$SESSION" -n watchwin
 PANEW=$(tmux list-panes -t "$SESSION" -F '#{pane_id}' | sort | tail -1)
 
 printf '' | CLAUDE_TMUX_IDLE_PAUSE_SECONDS=1 TMUX_PANE="$PANEW" "$SCRIPT" idle
-assert "idle arms watcher, still 📦 immediately" "📦watchwin" "$(name "$PANEW")"
+assert "idle arms watcher, still the idle icon immediately" "${ICON_IDLE}watchwin" "$(name "$PANEW")"
 sleep 2
-assert "watcher swaps 📦 -> 💤 after timeout" "💤watchwin" "$(name "$PANEW")"
+assert "watcher swaps idle -> paused after timeout" "${ICON_PAUSE}watchwin" "$(name "$PANEW")"
 
 # Activity before the timeout retires the watcher, so it never fires.
 printf '' | CLAUDE_TMUX_IDLE_PAUSE_SECONDS=2 TMUX_PANE="$PANEW" "$SCRIPT" idle
 printf '' | TMUX_PANE="$PANEW" "$SCRIPT" working
 sleep 3
-assert "activity retires the watcher (stays 🧠)" "🧠watchwin" "$(name "$PANEW")"
+assert "activity retires the watcher (stays working)" "${ICON_WORKING}watchwin" "$(name "$PANEW")"
 
 # Disabled with 0: idle never arms a watcher.
 printf '' | CLAUDE_TMUX_IDLE_PAUSE_SECONDS=0 TMUX_PANE="$PANEW" "$SCRIPT" idle
@@ -120,8 +125,8 @@ FAKEBIN=$(mktemp -d)
 cp "$(command -v jq)" "$FAKEBIN/opencode"
 cp "$(command -v jq)" "$FAKEBIN/claude"
 
-PQ=$(tmux new-window -t "$SESSION" -n "💬qwin" -P -F '#{pane_id}' "$FAKEBIN/opencode .")
-PS=$(tmux new-window -t "$SESSION" -n "💤swin" -P -F '#{pane_id}' "$FAKEBIN/opencode .")
+PQ=$(tmux new-window -t "$SESSION" -n "${ICON_WAITING}qwin" -P -F '#{pane_id}' "$FAKEBIN/opencode .")
+PS=$(tmux new-window -t "$SESSION" -n "${ICON_PAUSE}swin" -P -F '#{pane_id}' "$FAKEBIN/opencode .")
 PC=$(tmux new-window -t "$SESSION" -n "cwin" -P -F '#{pane_id}' "$FAKEBIN/claude .")
 sleep 1  # let the fake agents start so pane_current_command settles
 tmux select-pane -t "$PQ" -T "OC | **Question session"
@@ -131,15 +136,15 @@ tmux select-pane -t "$PC" -T "✳ Fixing bugs"
 inv() { "$SCRIPT" inventory | awk -F'\t' -v s="$SESSION" '$2 == s'; }
 
 assert "inventory lists only agent windows" "3" "$(inv | grep -c .)"
-assert "inventory sorts waiting first, strips OC|/markdown" "💬 Question session" \
+assert "inventory sorts waiting first, strips OC|/markdown" "$ICON_WAITING Question session" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
-assert "inventory sorts sleeping second" "💤 Sleeping session" \
+assert "inventory sorts paused second" "$ICON_PAUSE Sleeping session" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
-assert "unglyphed agent last, spinner stripped" "▫  Fixing bugs" \
+assert "unglyphed agent last, spinner stripped" "$ICON_NONE  Fixing bugs" \
   "$(inv | awk -F'\t' 'NR==3{print $5}')"
 
 tmux set-option -w -t "$PQ" @agent_name "custom"
-assert "custom @agent_name shows as 'name - title'" "💬 custom - Question session" \
+assert "custom @agent_name shows as 'name - title'" "$ICON_WAITING custom - Question session" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
 tmux set-option -w -t "$PQ" -u @agent_name
 
@@ -170,11 +175,24 @@ assert "install points entries at installed copy" "8" \
      "$FAKEHOME/.claude/settings.json")"
 assert "binding line added to tmux.conf" "1" \
   "$(grep -c 'tmux-agent-status.sh popup' "$FAKEHOME/.tmux.conf")"
+assert "install seeds icon config" "yes" \
+  "$([[ -f "$FAKEHOME/.config/tmux-agent-status/icons.conf" ]] && printf 'yes')"
 
+# Reinstall must not clobber a user-edited icon config.
+printf 'ICON_WORKING="W"\n' > "$FAKEHOME/.config/tmux-agent-status/icons.conf"
 HOME="$FAKEHOME" "$INSTALL" claude --binding >/dev/null
 assert "reinstall is idempotent" "8" "$(count_ours "$FAKEHOME/.claude/settings.json")"
 assert "binding reinstall is idempotent" "1" \
   "$(grep -c 'tmux-agent-status.sh popup' "$FAKEHOME/.tmux.conf")"
+assert "reinstall preserves edited icon config" "1" \
+  "$(grep -c 'ICON_WORKING="W"' "$FAKEHOME/.config/tmux-agent-status/icons.conf")"
+
+# The installed copy has no icons.conf next to it, so it must fall back to
+# the XDG config and pick up the override (unset keys keep their defaults).
+printf '' | HOME="$FAKEHOME" TMUX_PANE="$PANE" "$FAKEHOME/.local/bin/tmux-agent-status.sh" working
+assert "installed script reads XDG icon override" "Wtestwin" "$(name "$PANE")"
+printf '' | HOME="$FAKEHOME" TMUX_PANE="$PANE" "$FAKEHOME/.local/bin/tmux-agent-status.sh" clear
+assert "clear strips the overridden icon" "testwin" "$(name "$PANE")"
 
 HOME="$FAKEHOME" "$INSTALL" claude --uninstall >/dev/null
 assert "uninstall removes empty hooks key" "false" \
@@ -183,6 +201,8 @@ assert "uninstall of last target removes shared script" "yes" \
   "$([[ ! -e "$FAKEHOME/.local/bin/tmux-agent-status.sh" ]] && printf 'yes')"
 assert "uninstall of last target removes binding" "0" \
   "$(grep -c 'tmux-agent-status.sh popup' "$FAKEHOME/.tmux.conf")"
+assert "uninstall of last target removes icon config" "yes" \
+  "$([[ ! -e "$FAKEHOME/.config/tmux-agent-status/icons.conf" ]] && printf 'yes')"
 
 # Existing settings and tmux.conf behind symlinks, with foreign content and an
 # old-path entry from a pre-consolidation install.

@@ -1,11 +1,32 @@
 # AGENTS.md
 
-Claude Code hook and OpenCode plugin that set an emoji prefix (🧠 working, 💬
-waiting, 📦 idle, 💤 idle-too-long) on the tmux window name, plus a popup
-picker (`C-a`) over all agent sessions. One script, one installed copy at
-`~/.local/bin/tmux-agent-status.sh`, referenced by the Claude hooks, the
-OpenCode plugin, and the tmux binding. Human-facing docs live in README.md;
-this file records the gotchas you cannot infer from the code.
+Claude Code hook and OpenCode plugin that set an icon prefix (defaults: 🔴
+working, 🟡 waiting, 🟢 idle, ⚪ idle-too-long; configurable via icons.conf)
+on the tmux window name, plus a popup picker (`C-a`) over all agent sessions.
+One script, one installed copy at `~/.local/bin/tmux-agent-status.sh`,
+referenced by the Claude hooks, the OpenCode plugin, and the tmux binding.
+Human-facing docs live in README.md; this file records the gotchas you
+cannot infer from the code.
+
+## Icon config (icons.conf)
+
+- Icons are sourced as shell from the first file found: `icons.conf` next to
+  the script (repo checkout), then
+  `${XDG_CONFIG_HOME:-~/.config}/tmux-agent-status/icons.conf` (installed),
+  then the built-in defaults above. Sourcing means a config may set any
+  subset of keys; unset ones keep their defaults.
+- The script-dir file deliberately wins: repo runs (and test.sh, which
+  sources the same repo file for its expected values) stay deterministic
+  even when the user has a customized XDG config. Changing the default icons
+  therefore requires NO test edits.
+- install.sh seeds the XDG copy once and never overwrites it (user edits
+  survive upgrades); it is removed with the shared script on last uninstall.
+- The prefix-strip loop only knows the CURRENTLY configured icons: after an
+  icon-set switch, the next state change STACKS the new icon in front of the
+  stale one (seen live: `🔴🧠sts`), it does not heal it. Clean up with a
+  manual rename or a one-off sweep over `tmux list-windows -a`.
+- There is no grey circle emoji; ⚪ is the paused default because it renders
+  light grey on most terminals.
 
 ## Design constraints (Claude Code)
 
@@ -27,18 +48,19 @@ this file records the gotchas you cannot infer from the code.
 - The script drains stdin unconditionally so the hook pipe never blocks
   Claude Code, and only when stdin is not a tty so manual runs do not hang.
 
-## Idle → pause watcher (📦 → 💤, shared by both integrations)
+## Idle → pause watcher (shared by both integrations)
 
-- There is no "idle for N minutes" event from either tool, so setting 📦 also
-  forks a background watcher (`spawn_watcher`) that sleeps `IDLE_PAUSE_SECONDS`
-  (env `CLAUDE_TMUX_IDLE_PAUSE_SECONDS`, default 1800, `0` disables) and then
-  swaps 📦 → 💤. It lives in the shell script, so OpenCode gets it for free by
-  delegating.
+- There is no "idle for N minutes" event from either tool, so setting the
+  idle icon also forks a background watcher (`spawn_watcher`) that sleeps
+  `IDLE_PAUSE_SECONDS` (env `CLAUDE_TMUX_IDLE_PAUSE_SECONDS`, default 1800,
+  `0` disables) and then swaps the idle icon for the paused one. It lives in
+  the shell script, so OpenCode gets it for free by delegating.
 - Correctness rests on a per-pane generation counter (`@claude_status_gen`).
   Every state change calls `retire_watcher`, which kills the tracked watcher
   PID and bumps the generation. A watcher captures the generation at spawn and
-  only renames if it still matches on wake AND the name still starts with 📦,
-  so a missed kill or a kill/flip race can never clobber a fresh 🧠.
+  only renames if it still matches on wake AND the name still starts with the
+  idle icon, so a missed kill or a kill/flip race can never clobber a fresh
+  working icon.
 - Accumulation guard is kill-on-spawn, not lingering sleepers: at most one
   live watcher per pane. The watcher unsets `@claude_status_watcher_pid` after
   it fires (generation still matched → it is the current one), so a later
@@ -52,10 +74,6 @@ this file records the gotchas you cannot infer from the code.
   that is why cleanup is generation-guarded from the parent-stored `$!`, not
   self-identified. Non-interactive bash does not SIGHUP bg jobs on exit, so
   the watcher survives the hook process exiting.
-- The prefix-strip loop only strips the current glyphs (🧠💬📦💤), not the old
-  colored disks. Upgrading in place over a live 🔴/🟡/🟢 window leaves the old
-  prefix stacked; rename the window by hand once (by design, not a bug).
-
 ## Picker (inventory / popup / picker subcommands)
 
 - tmux octal-escapes control characters in `list-*` output: a `\x1f` field
@@ -89,10 +107,10 @@ this file records the gotchas you cannot infer from the code.
   removes `OC | `, Claude's spinner/✳ prefix, AND leading markdown like
   `**`; a word-based strip loses the first word of `**Review ...` titles
   (hit live).
-- Windows with a live agent but no status glyph (hook not installed there)
-  are listed last under ▫ (padded with an extra space: ▫ is 1 column, emoji
-  are 2). Stale `OC | ...` titles on plain shells are excluded by the
-  `pane_current_command` check, not the title.
+- Windows with a live agent but no status icon (hook not installed there)
+  are listed last under `ICON_NONE` (default ▫, padded with an extra space:
+  ▫ is 1 column, emoji are 2). Stale `OC | ...` titles on plain shells are
+  excluded by the `pane_current_command` check, not the title.
 
 ## Design constraints (OpenCode, verified on v1.17)
 

@@ -1,7 +1,8 @@
 // OpenCode plugin: reflect OpenCode's state in the tmux window name with an
-// emoji prefix (🧠 working, 💬 waiting, 📦 idle, 💤 idle a long time), by
-// delegating to the shared tmux-agent-status.sh (which also arms the
-// idle->pause watcher, so this plugin gets 💤 for free).
+// icon prefix (defaults: 🔴 working, 🟡 waiting, 🟢 idle, ⚪ idle a long
+// time; configurable via icons.conf), by delegating to the shared
+// tmux-agent-status.sh (which also arms the idle->pause watcher, so this
+// plugin gets the paused icon for free).
 //
 // Installed by install.sh, which copies this file into the OpenCode plugin
 // directory and the script to ~/.local/bin (the single copy also used by the
