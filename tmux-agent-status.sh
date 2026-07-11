@@ -18,12 +18,19 @@
 # Picker (bind a key to `popup`; see install.sh --binding):
 #   inventory  print live agent windows sorted waiting, idle, working,
 #              paused, then unglyphed; one per line, tab-separated:
-#              sortkey session index id label
+#              sortkey session index id name title (name is the icon plus
+#              the @agent_name rename, falling back to the repo name, i.e.
+#              the basename of the pane's working directory); optional
+#              arg: only list windows of that session
 #   popup      compute popup geometry from the inventory and open the picker
-#              in a top-right popup; optional arg: client name
-#   picker     the interactive list itself (runs inside the popup):
-#              up/down or j/k move, Enter switches to the window, r renames
-#              (stored in the @agent_name window option), R refreshes, q quits
+#              in a top-right popup, showing only the windows of the
+#              session the invoking client is attached to; optional arg:
+#              client name
+#   picker     the interactive list itself (runs inside the popup); each
+#              entry is two lines, the name line and a dim line with the
+#              agent's live session title: up/down or j/k move, Enter
+#              switches to the window, r renames (stored in the @agent_name
+#              window option), R refreshes, q quits
 
 set -u
 
@@ -66,23 +73,25 @@ self_path() {
   esac
 }
 
-# One agent window per line, sorted for display. Only windows whose FIRST
+# One agent window per line, sorted for display; an optional session
+# argument restricts the list to that session. Only windows whose FIRST
 # pane runs an agent count; a leftover "OC | ..." title on a plain shell is a
 # dead session and is excluded by the command check.
-run_inventory() {
-  local wid sess widx wname cmd title cname prev key glyph label t
+run_inventory() { # run_inventory [session]
+  local filter="${1:-}" wid sess widx wname cmd title cname repo prev key glyph label t
   prev=""
   # Tab is IFS whitespace in bash, so runs of it collapse and empty fields
   # (title, @agent_name) would shift the ones after them. The "x" sentinel
   # prefixed to every field keeps them non-empty; it is stripped after read.
-  tmux list-panes -a -F "#{window_id}${TAB}x#{session_name}${TAB}x#{window_index}${TAB}x#{window_name}${TAB}x#{pane_current_command}${TAB}x#{pane_title}${TAB}x#{@agent_name}" 2>/dev/null |
-  while IFS="$TAB" read -r wid sess widx wname cmd title cname; do
+  tmux list-panes -a -F "#{window_id}${TAB}x#{session_name}${TAB}x#{window_index}${TAB}x#{window_name}${TAB}x#{pane_current_command}${TAB}x#{pane_title}${TAB}x#{@agent_name}${TAB}x#{b:pane_current_path}" 2>/dev/null |
+  while IFS="$TAB" read -r wid sess widx wname cmd title cname repo; do
     # list-panes emits panes in index order, so the first line per window id
     # is the first pane.
     [[ "$wid" == "$prev" ]] && continue
     prev="$wid"
     sess="${sess#x}"; widx="${widx#x}"; wname="${wname#x}"
-    cmd="${cmd#x}"; title="${title#x}"; cname="${cname#x}"
+    cmd="${cmd#x}"; title="${title#x}"; cname="${cname#x}"; repo="${repo#x}"
+    [[ -n "$filter" && "$sess" != "$filter" ]] && continue
     case "$cmd" in claude*|opencode*) ;; *) continue ;; esac
     # Session title cleanup: OpenCode prefixes "OC | " (and often markdown
     # like "**"), Claude Code prefixes a spinner/✳ glyph. Strip everything up
@@ -98,27 +107,37 @@ run_inventory() {
       *)                key=4 glyph="$ICON_NONE " ;;  # pad: ▫ is 1 column, emoji are 2
     esac
     if [[ -n "$cname" ]]; then
-      label="$glyph $cname - $t"
+      label="$glyph $cname"
     else
-      label="$glyph $t"
+      label="$glyph ${repo:-$sess}"
     fi
-    # All five output fields are non-empty by construction, so plain
-    # tab-separation is safe to read back.
-    printf '%s%s%s%s%s%s%s%s%s\n' \
-      "$key" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label"
+    # All six output fields are non-empty by construction (pane_title
+    # defaults to the hostname, but guard anyway), so plain tab-separation
+    # is safe to read back.
+    [[ -n "$t" ]] || t="-"
+    printf '%s%s%s%s%s%s%s%s%s%s%s\n' \
+      "$key" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label" "$TAB" "$t"
   done | sort -t "$TAB" -k1,1n -k2,2 -k3,3n
 }
 
-load_inventory() {
-  local key sess widx wid label
+load_inventory() { # restricted to $CURSESS when set (popup/picker context)
+  local key sess widx wid label title
   IDS=()
   SESSIONS=()
   LABELS=()
-  while IFS="$TAB" read -r key sess widx wid label; do
+  TITLES=()
+  while IFS="$TAB" read -r key sess widx wid label title; do
     IDS+=("$wid")
     SESSIONS+=("$sess")
     LABELS+=("$label")
-  done < <(run_inventory)
+    TITLES+=("$title")
+  done < <(run_inventory "${CURSESS:-}")
+}
+
+# Session of the client that triggered us; empty (no filtering) if there is
+# no resolvable client, e.g. run-shell on a detached server.
+resolve_session() { # resolve_session <client>
+  tmux display-message -p ${1:+-c "$1"} '#{client_session}' 2>/dev/null || true
 }
 
 # Launcher for the key binding. Popups cannot resize once open, so the size
@@ -127,47 +146,53 @@ run_popup() {
   local client="$1" count max w h lbl self
   command -v tmux >/dev/null 2>&1 || exit 0
   self=$(self_path)
+  CURSESS=$(resolve_session "$client")
   load_inventory
   count=${#IDS[@]}
   if (( count == 0 )); then
     w=26; h=3
   else
     max=0
-    for lbl in "${LABELS[@]}"; do
+    for lbl in "${LABELS[@]}" "${TITLES[@]}"; do
       (( ${#lbl} > max )) && max=${#lbl}
     done
     # ${#lbl} counts an emoji as 1 char but it renders 2 columns wide; +6
-    # covers that plus padding. Clamp to something sane.
+    # covers that, the title indent, and padding. Clamp to something sane.
     w=$((max + 6)); (( w < 44 )) && w=44; (( w > 80 )) && w=80
-    h=$((count + 3))  # items + help line + border
+    h=$((count * 2 + 3))  # two lines per item + help line + border
   fi
   exec tmux display-popup ${client:+-c "$client"} -x R -y 0 -w "$w" -h "$h" \
     -E "$(printf '%q picker %q' "$self" "$client")"
 }
 
-draw_list() { # uses caller's sel/count/LABELS (dynamic scoping)
-  local i cols maxlen lbl
+draw_list() { # uses caller's sel/count/LABELS/TITLES (dynamic scoping)
+  local i cols maxlen lbl ttl
   cols=$(tput cols 2>/dev/null) || cols=60
   [[ "$cols" =~ ^[0-9]+$ ]] || cols=60
   maxlen=$((cols - 3))
   printf '\033[H\033[2J'
   for (( i = 0; i < count; i++ )); do
     lbl="${LABELS[i]}"
+    ttl="   ${TITLES[i]}"
     if (( ${#lbl} > maxlen )); then
       lbl="${lbl:0:maxlen-1}…"
+    fi
+    if (( ${#ttl} > maxlen )); then
+      ttl="${ttl:0:maxlen-1}…"
     fi
     if (( i == sel )); then
       printf ' \033[7m%s\033[0m\n' "$lbl"
     else
       printf ' %s\n' "$lbl"
     fi
+    printf '\033[2m %s\033[0m\n' "$ttl"
   done
   printf '\033[2m ⏎ switch  r rename  R refresh  q quit\033[0m'
 }
 
 rename_selected() { # uses caller's sel/count/IDS (dynamic scoping)
   local n
-  printf '\033[%d;1H\033[2K\033[?25h name: ' "$((count + 2))"
+  printf '\033[%d;1H\033[2K\033[?25h name: ' "$((count * 2 + 2))"
   IFS= read -er n
   if [[ -n "$n" ]]; then
     tmux set-option -w -t "${IDS[sel]}" @agent_name "$n"
@@ -183,6 +208,7 @@ run_picker() {
   local client="$1" self sel count oldcount k k2 k3
   command -v tmux >/dev/null 2>&1 || exit 0
   self=$(self_path)
+  CURSESS=$(resolve_session "$client")
   printf '\033[?25l'
   trap 'printf "\033[?25h"' EXIT
   load_inventory
@@ -236,7 +262,7 @@ run_picker() {
 }
 
 case "$STATE" in
-  inventory) run_inventory; exit 0 ;;
+  inventory) run_inventory "${2:-}"; exit 0 ;;
   popup) run_popup "${2:-}" ;;
   picker) run_picker "${2:-}" ;;
 esac

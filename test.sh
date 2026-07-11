@@ -135,16 +135,25 @@ tmux select-pane -t "$PC" -T "✳ Fixing bugs"
 
 inv() { "$SCRIPT" inventory | awk -F'\t' -v s="$SESSION" '$2 == s'; }
 
+# The name fallback is the repo name: the basename of the pane's cwd, which
+# the fake agents inherit from the session.
+REPO=$(tmux display-message -p -t "$PQ" '#{b:pane_current_path}')
+
 assert "inventory lists only agent windows" "3" "$(inv | grep -c .)"
-assert "inventory sorts waiting first, strips OC|/markdown" "$ICON_WAITING Question session" \
+assert "inventory session arg filters" "$(inv)" "$("$SCRIPT" inventory "$SESSION")"
+assert "inventory sorts waiting first, name falls back to repo" "$ICON_WAITING $REPO" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
-assert "inventory sorts paused second" "$ICON_PAUSE Sleeping session" \
+assert "inventory title strips OC|/markdown" "Question session" \
+  "$(inv | awk -F'\t' 'NR==1{print $6}')"
+assert "inventory sorts paused second" "$ICON_PAUSE $REPO" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
-assert "unglyphed agent last, spinner stripped" "$ICON_NONE  Fixing bugs" \
+assert "unglyphed agent last" "$ICON_NONE  $REPO" \
   "$(inv | awk -F'\t' 'NR==3{print $5}')"
+assert "spinner stripped from title" "Fixing bugs" \
+  "$(inv | awk -F'\t' 'NR==3{print $6}')"
 
 tmux set-option -w -t "$PQ" @agent_name "custom"
-assert "custom @agent_name shows as 'name - title'" "$ICON_WAITING custom - Question session" \
+assert "custom @agent_name replaces the repo name" "$ICON_WAITING custom" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
 tmux set-option -w -t "$PQ" -u @agent_name
 

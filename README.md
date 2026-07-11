@@ -13,8 +13,8 @@ icon reflecting the agent's state:
 When the session ends, the icon is removed and the window's
 `automatic-rename` setting is restored to whatever it was before.
 
-An optional popup picker (bound to `C-a`) lists every live agent session
-across all tmux sessions, sorted by status, and jumps between them.
+An optional popup picker (bound to `C-a`) lists every live agent window in
+the current tmux session, sorted by status, and jumps between them.
 
 ## Custom icons
 
@@ -41,15 +41,17 @@ it to `0` to disable the swap entirely.
 ## Session picker
 
 `C-a` (installed with `--binding`, see below) opens a popup in the top-right
-corner listing every window whose first pane runs a Claude Code or OpenCode
-process, sorted 🟡 → 🟢 → 🔴 → ⚪ (waiting, idle, working, paused), with live
-agents whose window carries no status icon last (▫). Each line shows the
-agent's session title; after you rename one, it shows `name - title`.
+corner listing every window of the current tmux session whose first pane
+runs a Claude Code or OpenCode process, sorted 🟡 → 🟢 → 🔴 → ⚪ (waiting,
+idle, working, paused), with live agents whose window carries no status icon
+last (▫). Each entry is two lines: the name you gave the session (via `r`,
+falling back to the repo name, i.e. the basename of the agent's working
+directory), then a dim line with the agent's live session title.
 
 | Key | Action |
 |-----------|----------------------------------------------------------|
 | ↑/↓ or k/j | move |
-| Enter | switch to that window (across tmux sessions) |
+| Enter | switch to that window |
 | r | rename the session (stored in the `@agent_name` window option) |
 | R | refresh the list (the popup reopens if the count changed) |
 | q / Esc | close |
