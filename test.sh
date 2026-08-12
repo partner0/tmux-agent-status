@@ -170,6 +170,17 @@ assert "fresh state change shows (now)" "$ICON_PAUSE Sleeping session (now)" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
 tmux set-option -w -t "$PS" -u @claude_status_since
 
+# Within a state group, the longest-idle window sorts first.
+PQ2=$(tmux new-window -t "$SESSION" -n "${ICON_WAITING}q2win" -P -F '#{pane_id}' "$FAKEBIN/opencode .")
+sleep 1  # let the fake agent start so pane_current_command settles
+tmux select-pane -t "$PQ2" -T "OC | Older question"
+tmux set-option -w -t "$PQ" @claude_status_since "$(( $(date +%s) - 60 ))"
+tmux set-option -w -t "$PQ2" @claude_status_since "$(( $(date +%s) - 600 ))"
+assert "within a state, longest idle first" "$ICON_WAITING Older question (10 minutes)" \
+  "$(inv | awk -F'\t' 'NR==1{print $5}')"
+tmux set-option -w -t "$PQ" -u @claude_status_since
+tmux kill-window -t "$PQ2"
+
 # Outside tmux: must be a silent no-op.
 OUT=$(printf '' | TMUX= TMUX_PANE= "$SCRIPT" working 2>&1)
 assert "no-op outside tmux" "" "$OUT"

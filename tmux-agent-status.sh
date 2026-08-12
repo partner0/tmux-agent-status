@@ -17,7 +17,8 @@
 #
 # Picker (bind a key to `popup`; see install.sh --binding):
 #   inventory  print live agent windows sorted waiting, idle, working,
-#              paused, then unglyphed; one per line, tab-separated:
+#              paused, then unglyphed, longest idle first within each
+#              state; one per line, tab-separated:
 #              sortkey session index id name path (name is the icon plus
 #              the @agent_name rename, falling back to the agent's live
 #              session title, then to the repo name, plus the time since
@@ -122,12 +123,16 @@ run_inventory() { # run_inventory [session]
       label="$glyph ${path##*/}"
     fi
     # Time since the last state change (@claude_status_since, stamped on
-    # every icon rename), appended to the name line. #{window_activity} is
-    # useless here: agent TUIs redraw constantly, so it is always "now".
-    # Working windows are active right now, a duration there is noise.
-    if [[ "$key" != 2 && "$act" =~ ^[0-9]+$ ]]; then
+    # every icon rename). #{window_activity} is useless here: agent TUIs
+    # redraw constantly, so it is always "now".
+    delta=0
+    if [[ "$act" =~ ^[0-9]+$ ]]; then
       delta=$(( now - act ))
       (( delta < 0 )) && delta=0
+    fi
+    # Appended to the name line for non-working windows; a working window is
+    # active right now, a duration there is noise.
+    if [[ "$key" != 2 && "$act" =~ ^[0-9]+$ ]]; then
       if (( delta >= 86400 )); then
         idle=$(( delta / 86400 )); idle="$idle day$( (( idle > 1 )) && printf s )"
       elif (( delta >= 3600 )); then
@@ -148,9 +153,12 @@ run_inventory() { # run_inventory [session]
     # is always absolute, but guard anyway), so plain tab-separation is safe
     # to read back.
     [[ -n "$path" ]] || path="-"
-    printf '%s%s%s%s%s%s%s%s%s%s%s\n' \
-      "$key" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label" "$TAB" "$path"
-  done | sort -t "$TAB" -k1,1n -k2,2 -k3,3n
+    # The idle delta rides along as a sort-only second field so that within
+    # each state group the longest-idle window comes first; cut strips it,
+    # keeping the public 6-field format.
+    printf '%s%s%s%s%s%s%s%s%s%s%s%s%s\n' \
+      "$key" "$TAB" "$delta" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label" "$TAB" "$path"
+  done | sort -t "$TAB" -k1,1n -k2,2nr -k3,3 -k4,4n | cut -f1,3-
 }
 
 load_inventory() { # restricted to $CURSESS when set (popup/picker context)

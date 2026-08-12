@@ -44,7 +44,8 @@ it to `0` to disable the swap entirely.
 corner listing every window of the current tmux session whose first pane
 runs a Claude Code or OpenCode process, sorted 🟡 → 🟢 → 🔴 → ⚪ (waiting,
 idle, working, paused), with live agents whose window carries no status icon
-last (▫). Each entry is two lines: the name you gave the session (via `r`,
+last (▫); within each group, the longest-idle window comes first. Each entry
+is two lines: the name you gave the session (via `r`,
 falling back to the agent's live session title, then to the repo name) with
 the time since the agent's last state change (`(now)`, `(34 minutes)`,
 `(2 hours)`, ...; cropping never hides it), then a dim line with the agent's
