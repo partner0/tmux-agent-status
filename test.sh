@@ -135,35 +135,38 @@ tmux select-pane -t "$PC" -T "✳ Fixing bugs"
 
 inv() { "$SCRIPT" inventory | awk -F'\t' -v s="$SESSION" '$2 == s'; }
 
-# The name fallback is the repo name: the basename of the pane's cwd, which
-# the fake agents inherit from the session.
-REPO=$(tmux display-message -p -t "$PQ" '#{b:pane_current_path}')
+# The path field is the pane's cwd, which the fake agents inherit from the
+# session; the script shortens $HOME to ~.
+PATHDISP=$(tmux display-message -p -t "$PQ" '#{pane_current_path}')
+case "$PATHDISP" in
+  "$HOME") PATHDISP="~" ;;
+  "$HOME"/*) PATHDISP="~${PATHDISP#"$HOME"}" ;;
+esac
 
 assert "inventory lists only agent windows" "3" "$(inv | grep -c .)"
 assert "inventory session arg filters" "$(inv)" "$("$SCRIPT" inventory "$SESSION")"
-assert "inventory sorts waiting first, name falls back to repo" "$ICON_WAITING $REPO" \
+assert "inventory sorts waiting first, title on the name line" \
+  "$ICON_WAITING Question session" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
-assert "inventory title strips OC|/markdown" "Question session" \
+assert "inventory path field is the cwd with ~" "$PATHDISP" \
   "$(inv | awk -F'\t' 'NR==1{print $6}')"
-assert "inventory sorts paused second" "$ICON_PAUSE $REPO" \
+assert "inventory sorts paused second" "$ICON_PAUSE Sleeping session" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
-assert "unglyphed agent last" "$ICON_NONE  $REPO" \
+assert "unglyphed agent last, spinner stripped" "$ICON_NONE  Fixing bugs" \
   "$(inv | awk -F'\t' 'NR==3{print $5}')"
-assert "spinner stripped from title" "Fixing bugs" \
-  "$(inv | awk -F'\t' 'NR==3{print $6}')"
 
 tmux set-option -w -t "$PQ" @agent_name "custom"
-assert "custom @agent_name replaces the repo name" "$ICON_WAITING custom" \
+assert "custom @agent_name replaces the title" "$ICON_WAITING custom" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
 tmux set-option -w -t "$PQ" -u @agent_name
 
 # Idle duration comes from @claude_status_since (stamped by the hook states);
 # without the option the label stays bare (covered by the asserts above).
 tmux set-option -w -t "$PS" @claude_status_since "$(( $(date +%s) - 2040 ))"
-assert "idle duration from @claude_status_since" "$ICON_PAUSE $REPO (34 minutes)" \
+assert "idle duration from @claude_status_since" "$ICON_PAUSE Sleeping session (34 minutes)" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
 tmux set-option -w -t "$PS" @claude_status_since "$(( $(date +%s) - 5 ))"
-assert "fresh state change shows (now)" "$ICON_PAUSE $REPO (now)" \
+assert "fresh state change shows (now)" "$ICON_PAUSE Sleeping session (now)" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
 tmux set-option -w -t "$PS" -u @claude_status_since
 

@@ -18,20 +18,23 @@
 # Picker (bind a key to `popup`; see install.sh --binding):
 #   inventory  print live agent windows sorted waiting, idle, working,
 #              paused, then unglyphed; one per line, tab-separated:
-#              sortkey session index id name title (name is the icon plus
-#              the @agent_name rename, falling back to the repo name, i.e.
-#              the basename of the pane's working directory, plus the time
-#              since the last state change for non-working windows);
+#              sortkey session index id name path (name is the icon plus
+#              the @agent_name rename, falling back to the agent's live
+#              session title, then to the repo name, plus the time since
+#              the last state change for non-working windows; path is the
+#              pane's working directory, $HOME shown as ~);
 #              optional arg: only list windows of that session
 #   popup      compute popup geometry from the inventory and open the picker
 #              in a top-right popup, showing only the windows of the
 #              session the invoking client is attached to; optional arg:
 #              client name
 #   picker     the interactive list itself (runs inside the popup); each
-#              entry is two lines, the name line and a dim line with the
-#              agent's live session title: up/down or j/k move, Enter
-#              switches to the window, r renames (stored in the @agent_name
-#              window option), R refreshes, q quits
+#              entry is two lines, the name line (cropped before the idle
+#              time, which stays visible) and a dim line with the pane's
+#              working directory (middle-cropped so the last dir stays
+#              visible): up/down or j/k move, Enter switches to the window,
+#              r renames (stored in the @agent_name window option),
+#              R refreshes, q quits
 
 set -u
 
@@ -79,20 +82,20 @@ self_path() {
 # pane runs an agent count; a leftover "OC | ..." title on a plain shell is a
 # dead session and is excluded by the command check.
 run_inventory() { # run_inventory [session]
-  local filter="${1:-}" wid sess widx wname cmd title cname repo act prev key glyph label t now delta idle
+  local filter="${1:-}" wid sess widx wname cmd title cname path act prev key glyph label t now delta idle
   prev=""
   now=$(date +%s)
   # Tab is IFS whitespace in bash, so runs of it collapse and empty fields
   # (title, @agent_name) would shift the ones after them. The "x" sentinel
   # prefixed to every field keeps them non-empty; it is stripped after read.
-  tmux list-panes -a -F "#{window_id}${TAB}x#{session_name}${TAB}x#{window_index}${TAB}x#{window_name}${TAB}x#{pane_current_command}${TAB}x#{pane_title}${TAB}x#{@agent_name}${TAB}x#{b:pane_current_path}${TAB}x#{@claude_status_since}" 2>/dev/null |
-  while IFS="$TAB" read -r wid sess widx wname cmd title cname repo act; do
+  tmux list-panes -a -F "#{window_id}${TAB}x#{session_name}${TAB}x#{window_index}${TAB}x#{window_name}${TAB}x#{pane_current_command}${TAB}x#{pane_title}${TAB}x#{@agent_name}${TAB}x#{pane_current_path}${TAB}x#{@claude_status_since}" 2>/dev/null |
+  while IFS="$TAB" read -r wid sess widx wname cmd title cname path act; do
     # list-panes emits panes in index order, so the first line per window id
     # is the first pane.
     [[ "$wid" == "$prev" ]] && continue
     prev="$wid"
     sess="${sess#x}"; widx="${widx#x}"; wname="${wname#x}"
-    cmd="${cmd#x}"; title="${title#x}"; cname="${cname#x}"; repo="${repo#x}"
+    cmd="${cmd#x}"; title="${title#x}"; cname="${cname#x}"; path="${path#x}"
     act="${act#x}"
     [[ -n "$filter" && "$sess" != "$filter" ]] && continue
     case "$cmd" in claude*|opencode*) ;; *) continue ;; esac
@@ -109,10 +112,14 @@ run_inventory() { # run_inventory [session]
       "$ICON_PAUSE"*)   key=3 glyph="$ICON_PAUSE" ;;
       *)                key=4 glyph="$ICON_NONE " ;;  # pad: ▫ is 1 column, emoji are 2
     esac
+    # Name line: a custom @agent_name wins, then the live session title,
+    # then the repo name (basename of the pane's cwd) as a last resort.
     if [[ -n "$cname" ]]; then
       label="$glyph $cname"
+    elif [[ -n "$t" ]]; then
+      label="$glyph $t"
     else
-      label="$glyph ${repo:-$sess}"
+      label="$glyph ${path##*/}"
     fi
     # Time since the last state change (@claude_status_since, stamped on
     # every icon rename), appended to the name line. #{window_activity} is
@@ -132,26 +139,31 @@ run_inventory() { # run_inventory [session]
       fi
       label="$label ($idle)"
     fi
-    # All six output fields are non-empty by construction (pane_title
-    # defaults to the hostname, but guard anyway), so plain tab-separation
-    # is safe to read back.
-    [[ -n "$t" ]] || t="-"
+    # Path line: the pane's full working directory, $HOME shortened to ~.
+    case "$path" in
+      "$HOME") path="~" ;;
+      "$HOME"/*) path="~${path#"$HOME"}" ;;
+    esac
+    # All six output fields are non-empty by construction (pane_current_path
+    # is always absolute, but guard anyway), so plain tab-separation is safe
+    # to read back.
+    [[ -n "$path" ]] || path="-"
     printf '%s%s%s%s%s%s%s%s%s%s%s\n' \
-      "$key" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label" "$TAB" "$t"
+      "$key" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label" "$TAB" "$path"
   done | sort -t "$TAB" -k1,1n -k2,2 -k3,3n
 }
 
 load_inventory() { # restricted to $CURSESS when set (popup/picker context)
-  local key sess widx wid label title
+  local key sess widx wid label path
   IDS=()
   SESSIONS=()
   LABELS=()
-  TITLES=()
-  while IFS="$TAB" read -r key sess widx wid label title; do
+  PATHS=()
+  while IFS="$TAB" read -r key sess widx wid label path; do
     IDS+=("$wid")
     SESSIONS+=("$sess")
     LABELS+=("$label")
-    TITLES+=("$title")
+    PATHS+=("$path")
   done < <(run_inventory "${CURSESS:-}")
 }
 
@@ -174,7 +186,7 @@ run_popup() {
     w=26; h=3
   else
     max=0
-    for lbl in "${LABELS[@]}" "${TITLES[@]}"; do
+    for lbl in "${LABELS[@]}" "${PATHS[@]}"; do
       (( ${#lbl} > max )) && max=${#lbl}
     done
     # ${#lbl} counts an emoji as 1 char but it renders 2 columns wide; +6
@@ -186,27 +198,42 @@ run_popup() {
     -E "$(printf '%q picker %q' "$self" "$client")"
 }
 
-draw_list() { # uses caller's sel/count/LABELS/TITLES (dynamic scoping)
-  local i cols maxlen lbl ttl
+draw_list() { # uses caller's sel/count/LABELS/PATHS (dynamic scoping)
+  local i cols maxlen lbl pth suffix stem keep head tail
   cols=$(tput cols 2>/dev/null) || cols=60
   [[ "$cols" =~ ^[0-9]+$ ]] || cols=60
   maxlen=$((cols - 3))
   printf '\033[H\033[2J'
   for (( i = 0; i < count; i++ )); do
     lbl="${LABELS[i]}"
-    ttl="   ${TITLES[i]}"
+    pth="   ${PATHS[i]}"
     if (( ${#lbl} > maxlen )); then
-      lbl="${lbl:0:maxlen-1}…"
+      # Crop the name, never the trailing "(idle time)" suffix.
+      suffix=""
+      case "$lbl" in
+        *" ("*")") suffix=" (${lbl##* (}" ;;
+      esac
+      stem="${lbl%"$suffix"}"
+      keep=$(( maxlen - ${#suffix} - 1 ))
+      if (( keep < 1 )); then
+        lbl="${lbl:0:maxlen-1}…"
+      else
+        lbl="${stem:0:keep}…$suffix"
+      fi
     fi
-    if (( ${#ttl} > maxlen )); then
-      ttl="${ttl:0:maxlen-1}…"
+    if (( ${#pth} > maxlen )); then
+      # Crop the path in the middle so the last dir stays visible.
+      keep=$(( maxlen - 1 ))
+      head=$(( keep / 2 ))
+      tail=$(( keep - head ))
+      pth="${pth:0:head}…${pth:$(( ${#pth} - tail ))}"
     fi
     if (( i == sel )); then
       printf ' \033[7m%s\033[0m\n' "$lbl"
     else
       printf ' %s\n' "$lbl"
     fi
-    printf '\033[2m %s\033[0m\n' "$ttl"
+    printf '\033[2m %s\033[0m\n' "$pth"
   done
   printf '\033[2m ⏎ switch  r rename  R refresh  q quit\033[0m'
 }
