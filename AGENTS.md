@@ -5,6 +5,11 @@ working, 🟡 waiting, 🟢 idle, ⚪ idle-too-long; configurable via icons.conf
 on the tmux window name, plus a popup picker (`C-a`) over all agent sessions.
 One script, one installed copy at `~/.local/bin/tmux-agent-status.sh`,
 referenced by the Claude hooks, the OpenCode plugin, and the tmux binding.
+Editing the repo copy deploys NOTHING: after changing the script, re-run
+`./install.sh both --binding` (idempotent, it is the upgrade path) or the
+hooks and picker keep running the stale `~/.local/bin` copy. Claude hooks
+pick the new copy up immediately (commands re-resolve at event time);
+running OpenCode sessions keep the old plugin until restarted.
 Human-facing docs live in README.md; this file records the gotchas you
 cannot infer from the code.
 
@@ -106,6 +111,17 @@ cannot infer from the code.
   several attached clients.
 - bash 3.2 (macOS): `read -t` takes whole seconds only, so a bare Esc in the
   picker quits after a 1s disambiguation wait (arrow keys are instant).
+- Inside `display-popup`, `tput cols` returns the terminfo default (80), not
+  the popup's width, even though tmux sets `COLUMNS` and sizes the pty
+  correctly (verified live: 46-wide popup -> tput 80, stty/COLUMNS 44).
+  Anything width-sensitive must use `stty size` on the popup tty. A scratch
+  window smoke test does NOT catch this: tput works fine there.
+- The idle time on the name line counts from `@claude_status_since` (stamped
+  on every hook state change, cleared by `clear`), NOT from
+  `#{window_activity}`: any pane output bumps activity, including Claude's
+  spinner and periodic statusline redraws, so activity cannot distinguish an
+  idle agent from a working one. Windows never touched by the hooks simply
+  show no time.
 - The root-table `bind -n C-a` (stealing shell beginning-of-line inside
   tmux) is a deliberate user choice over `prefix C-a`; do not "fix" it.
 - Rename register is the `@agent_name` window option, by design no state

@@ -45,8 +45,11 @@ corner listing every window of the current tmux session whose first pane
 runs a Claude Code or OpenCode process, sorted 🟡 → 🟢 → 🔴 → ⚪ (waiting,
 idle, working, paused), with live agents whose window carries no status icon
 last (▫). Each entry is two lines: the name you gave the session (via `r`,
-falling back to the repo name, i.e. the basename of the agent's working
-directory), then a dim line with the agent's live session title.
+falling back to the agent's live session title, then to the repo name) with
+the time since the agent's last state change (`(now)`, `(34 minutes)`,
+`(2 hours)`, ...; cropping never hides it), then a dim line with the agent's
+working directory (`$HOME` as `~`, middle-cropped so the last dir stays
+visible).
 
 | Key | Action |
 |-----------|----------------------------------------------------------|

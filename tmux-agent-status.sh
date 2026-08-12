@@ -195,13 +195,16 @@ run_popup() {
     h=$((count * 2 + 3))  # two lines per item + help line + border
   fi
   exec tmux display-popup ${client:+-c "$client"} -x R -y 0 -w "$w" -h "$h" \
-    -E "$(printf '%q picker %q' "$self" "$client")"
+    -T ' Agents sessions ' -E "$(printf '%q picker %q' "$self" "$client")"
 }
 
 draw_list() { # uses caller's sel/count/LABELS/PATHS (dynamic scoping)
   local i cols maxlen lbl pth suffix stem keep head tail
-  cols=$(tput cols 2>/dev/null) || cols=60
-  [[ "$cols" =~ ^[0-9]+$ ]] || cols=60
+  # Inside display-popup, tput cols reports the terminfo default (80), not
+  # the popup pty's real width; stty size on stdin (the popup tty) is right.
+  cols=$(stty size 2>/dev/null); cols="${cols##* }"
+  [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols=$(tput cols 2>/dev/null)
+  [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols=60
   maxlen=$((cols - 3))
   printf '\033[H\033[2J'
   for (( i = 0; i < count; i++ )); do
