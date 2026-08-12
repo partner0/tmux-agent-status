@@ -17,7 +17,7 @@
 #
 # Picker (bind a key to `popup`; see install.sh --binding):
 #   inventory  print live agent windows sorted waiting, idle, working,
-#              paused, then unglyphed, longest idle first within each
+#              paused, then unglyphed, shortest idle first within each
 #              state; one per line, tab-separated:
 #              sortkey session index id name path (name is the icon plus
 #              the @agent_name rename, falling back to the agent's live
@@ -154,11 +154,11 @@ run_inventory() { # run_inventory [session]
     # to read back.
     [[ -n "$path" ]] || path="-"
     # The idle delta rides along as a sort-only second field so that within
-    # each state group the longest-idle window comes first; cut strips it,
+    # each state group the shortest-idle window comes first; cut strips it,
     # keeping the public 6-field format.
     printf '%s%s%s%s%s%s%s%s%s%s%s%s%s\n' \
       "$key" "$TAB" "$delta" "$TAB" "$sess" "$TAB" "$widx" "$TAB" "$wid" "$TAB" "$label" "$TAB" "$path"
-  done | sort -t "$TAB" -k1,1n -k2,2nr -k3,3 -k4,4n | cut -f1,3-
+  done | sort -t "$TAB" -k1,1n -k2,2n -k3,3 -k4,4n | cut -f1,3-
 }
 
 load_inventory() { # restricted to $CURSESS when set (popup/picker context)
