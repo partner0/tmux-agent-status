@@ -170,13 +170,13 @@ assert "fresh state change shows (now)" "$ICON_PAUSE Sleeping session (now)" \
   "$(inv | awk -F'\t' 'NR==2{print $5}')"
 tmux set-option -w -t "$PS" -u @claude_status_since
 
-# Within a state group, the longest-idle window sorts first.
+# Within a state group, the shortest-idle window sorts first.
 PQ2=$(tmux new-window -t "$SESSION" -n "${ICON_WAITING}q2win" -P -F '#{pane_id}' "$FAKEBIN/opencode .")
 sleep 1  # let the fake agent start so pane_current_command settles
-tmux select-pane -t "$PQ2" -T "OC | Older question"
-tmux set-option -w -t "$PQ" @claude_status_since "$(( $(date +%s) - 60 ))"
-tmux set-option -w -t "$PQ2" @claude_status_since "$(( $(date +%s) - 600 ))"
-assert "within a state, longest idle first" "$ICON_WAITING Older question (10 minutes)" \
+tmux select-pane -t "$PQ2" -T "OC | Newer question"
+tmux set-option -w -t "$PQ" @claude_status_since "$(( $(date +%s) - 600 ))"
+tmux set-option -w -t "$PQ2" @claude_status_since "$(( $(date +%s) - 60 ))"
+assert "within a state, shortest idle first" "$ICON_WAITING Newer question (1 minute)" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
 tmux set-option -w -t "$PQ" -u @claude_status_since
 tmux kill-window -t "$PQ2"
@@ -196,7 +196,7 @@ count_ours() { # count_ours <settings-file>
 FAKEHOME=$(mktemp -d)
 mkdir -p "$FAKEHOME/.claude/hooks"
 touch "$FAKEHOME/.claude/hooks/claude-tmux-status.sh"
-HOME="$FAKEHOME" "$INSTALL" claude --binding >/dev/null
+HOME="$FAKEHOME" XDG_CONFIG_HOME="$FAKEHOME/.config" "$INSTALL" claude --binding >/dev/null
 assert "install copies executable script to ~/.local/bin" "yes" \
   "$([[ -x "$FAKEHOME/.local/bin/tmux-agent-status.sh" ]] && printf 'yes')"
 assert "install removes legacy hooks-dir copy" "yes" \
@@ -213,7 +213,7 @@ assert "install seeds icon config" "yes" \
 
 # Reinstall must not clobber a user-edited icon config.
 printf 'ICON_WORKING="W"\n' > "$FAKEHOME/.config/tmux-agent-status/icons.conf"
-HOME="$FAKEHOME" "$INSTALL" claude --binding >/dev/null
+HOME="$FAKEHOME" XDG_CONFIG_HOME="$FAKEHOME/.config" "$INSTALL" claude --binding >/dev/null
 assert "reinstall is idempotent" "8" "$(count_ours "$FAKEHOME/.claude/settings.json")"
 assert "binding reinstall is idempotent" "1" \
   "$(grep -c 'tmux-agent-status.sh popup' "$FAKEHOME/.tmux.conf")"
@@ -222,12 +222,12 @@ assert "reinstall preserves edited icon config" "1" \
 
 # The installed copy has no icons.conf next to it, so it must fall back to
 # the XDG config and pick up the override (unset keys keep their defaults).
-printf '' | HOME="$FAKEHOME" TMUX_PANE="$PANE" "$FAKEHOME/.local/bin/tmux-agent-status.sh" working
+printf '' | HOME="$FAKEHOME" XDG_CONFIG_HOME="$FAKEHOME/.config" TMUX_PANE="$PANE" "$FAKEHOME/.local/bin/tmux-agent-status.sh" working
 assert "installed script reads XDG icon override" "Wtestwin" "$(name "$PANE")"
-printf '' | HOME="$FAKEHOME" TMUX_PANE="$PANE" "$FAKEHOME/.local/bin/tmux-agent-status.sh" clear
+printf '' | HOME="$FAKEHOME" XDG_CONFIG_HOME="$FAKEHOME/.config" TMUX_PANE="$PANE" "$FAKEHOME/.local/bin/tmux-agent-status.sh" clear
 assert "clear strips the overridden icon" "testwin" "$(name "$PANE")"
 
-HOME="$FAKEHOME" "$INSTALL" claude --uninstall >/dev/null
+HOME="$FAKEHOME" XDG_CONFIG_HOME="$FAKEHOME/.config" "$INSTALL" claude --uninstall >/dev/null
 assert "uninstall removes empty hooks key" "false" \
   "$(jq 'has("hooks")' "$FAKEHOME/.claude/settings.json")"
 assert "uninstall of last target removes shared script" "yes" \
@@ -247,7 +247,7 @@ ln -s "$FAKEHOME2/dotfiles/settings.json" "$FAKEHOME2/.claude/settings.json"
 printf 'set -g status-style bg=black\n' > "$FAKEHOME2/dotfiles/tmux.conf"
 ln -s "$FAKEHOME2/dotfiles/tmux.conf" "$FAKEHOME2/.tmux.conf"
 
-HOME="$FAKEHOME2" "$INSTALL" claude --binding >/dev/null
+HOME="$FAKEHOME2" XDG_CONFIG_HOME="$FAKEHOME2/.config" "$INSTALL" claude --binding >/dev/null
 assert "settings symlink is preserved" "yes" \
   "$([[ -L "$FAKEHOME2/.claude/settings.json" ]] && printf 'yes')"
 assert "foreign hooks survive install" "1" \
@@ -263,7 +263,7 @@ assert "tmux.conf symlink is preserved" "yes" \
 assert "foreign tmux.conf lines survive" "1" \
   "$(grep -c 'status-style' "$FAKEHOME2/.tmux.conf")"
 
-HOME="$FAKEHOME2" "$INSTALL" claude --uninstall >/dev/null
+HOME="$FAKEHOME2" XDG_CONFIG_HOME="$FAKEHOME2/.config" "$INSTALL" claude --uninstall >/dev/null
 assert "uninstall keeps foreign hooks" "1" \
   "$(jq '.hooks.PreToolUse | length' "$FAKEHOME2/.claude/settings.json")"
 assert "uninstall removes only our entries" "0" "$(count_ours "$FAKEHOME2/.claude/settings.json")"
@@ -278,7 +278,7 @@ OC="$FAKEHOME3/.config/opencode"
 mkdir -p "$OC/plugin/tmux-status"
 touch "$OC/plugin/tmux-status/claude-tmux-status.sh"
 
-HOME="$FAKEHOME3" "$INSTALL" opencode >/dev/null
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" opencode >/dev/null
 assert "opencode install creates plugin" "yes" \
   "$([[ -f "$OC/plugin/tmux-status.js" ]] && printf 'yes')"
 assert "opencode install copies shared script" "yes" \
@@ -288,31 +288,31 @@ assert "opencode install removes legacy bundle" "yes" \
 assert "opencode install leaves claude alone" "yes" \
   "$([[ ! -e "$FAKEHOME3/.claude/settings.json" ]] && printf 'yes')"
 
-HOME="$FAKEHOME3" "$INSTALL" opencode --uninstall >/dev/null
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" opencode --uninstall >/dev/null
 assert "opencode uninstall removes plugin and shared script" "yes" \
   "$([[ ! -e "$OC/plugin/tmux-status.js" && ! -e "$FAKEHOME3/.local/bin/tmux-agent-status.sh" ]] && printf 'yes')"
 
 # An existing plural plugins/ dir is preferred (some setups use it).
 mkdir -p "$OC/plugins"
-HOME="$FAKEHOME3" "$INSTALL" opencode >/dev/null
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" opencode >/dev/null
 assert "opencode install prefers existing plugins dir" "yes" \
   "$([[ -f "$OC/plugins/tmux-status.js" ]] && printf 'yes')"
 
-HOME="$FAKEHOME3" "$INSTALL" both >/dev/null
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" both >/dev/null
 assert "both installs claude too" "8" "$(count_ours "$FAKEHOME3/.claude/settings.json")"
 
-HOME="$FAKEHOME3" "$INSTALL" claude --uninstall >/dev/null
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" claude --uninstall >/dev/null
 assert "claude uninstall leaves opencode plugin" "yes" \
   "$([[ -f "$OC/plugins/tmux-status.js" ]] && printf 'yes')"
 assert "claude uninstall keeps shared script while opencode remains" "yes" \
   "$([[ -x "$FAKEHOME3/.local/bin/tmux-agent-status.sh" ]] && printf 'yes')"
 
-HOME="$FAKEHOME3" "$INSTALL" opencode --uninstall >/dev/null
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" opencode --uninstall >/dev/null
 assert "last uninstall removes shared script" "yes" \
   "$([[ ! -e "$FAKEHOME3/.local/bin/tmux-agent-status.sh" ]] && printf 'yes')"
 
 RC=0
-HOME="$FAKEHOME3" "$INSTALL" </dev/null >/dev/null 2>&1 || RC=$?
+HOME="$FAKEHOME3" XDG_CONFIG_HOME="$FAKEHOME3/.config" "$INSTALL" </dev/null >/dev/null 2>&1 || RC=$?
 assert "no target non-interactively fails" "2" "$RC"
 
 if [[ "$FAILURES" -gt 0 ]]; then
