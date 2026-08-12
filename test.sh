@@ -157,6 +157,16 @@ assert "custom @agent_name replaces the repo name" "$ICON_WAITING custom" \
   "$(inv | awk -F'\t' 'NR==1{print $5}')"
 tmux set-option -w -t "$PQ" -u @agent_name
 
+# Idle duration comes from @claude_status_since (stamped by the hook states);
+# without the option the label stays bare (covered by the asserts above).
+tmux set-option -w -t "$PS" @claude_status_since "$(( $(date +%s) - 2040 ))"
+assert "idle duration from @claude_status_since" "$ICON_PAUSE $REPO (34 minutes)" \
+  "$(inv | awk -F'\t' 'NR==2{print $5}')"
+tmux set-option -w -t "$PS" @claude_status_since "$(( $(date +%s) - 5 ))"
+assert "fresh state change shows (now)" "$ICON_PAUSE $REPO (now)" \
+  "$(inv | awk -F'\t' 'NR==2{print $5}')"
+tmux set-option -w -t "$PS" -u @claude_status_since
+
 # Outside tmux: must be a silent no-op.
 OUT=$(printf '' | TMUX= TMUX_PANE= "$SCRIPT" working 2>&1)
 assert "no-op outside tmux" "" "$OUT"

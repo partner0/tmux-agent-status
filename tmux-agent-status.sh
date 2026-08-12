@@ -20,8 +20,9 @@
 #              paused, then unglyphed; one per line, tab-separated:
 #              sortkey session index id name title (name is the icon plus
 #              the @agent_name rename, falling back to the repo name, i.e.
-#              the basename of the pane's working directory); optional
-#              arg: only list windows of that session
+#              the basename of the pane's working directory, plus the time
+#              since the last state change for non-working windows);
+#              optional arg: only list windows of that session
 #   popup      compute popup geometry from the inventory and open the picker
 #              in a top-right popup, showing only the windows of the
 #              session the invoking client is attached to; optional arg:
@@ -78,19 +79,21 @@ self_path() {
 # pane runs an agent count; a leftover "OC | ..." title on a plain shell is a
 # dead session and is excluded by the command check.
 run_inventory() { # run_inventory [session]
-  local filter="${1:-}" wid sess widx wname cmd title cname repo prev key glyph label t
+  local filter="${1:-}" wid sess widx wname cmd title cname repo act prev key glyph label t now delta idle
   prev=""
+  now=$(date +%s)
   # Tab is IFS whitespace in bash, so runs of it collapse and empty fields
   # (title, @agent_name) would shift the ones after them. The "x" sentinel
   # prefixed to every field keeps them non-empty; it is stripped after read.
-  tmux list-panes -a -F "#{window_id}${TAB}x#{session_name}${TAB}x#{window_index}${TAB}x#{window_name}${TAB}x#{pane_current_command}${TAB}x#{pane_title}${TAB}x#{@agent_name}${TAB}x#{b:pane_current_path}" 2>/dev/null |
-  while IFS="$TAB" read -r wid sess widx wname cmd title cname repo; do
+  tmux list-panes -a -F "#{window_id}${TAB}x#{session_name}${TAB}x#{window_index}${TAB}x#{window_name}${TAB}x#{pane_current_command}${TAB}x#{pane_title}${TAB}x#{@agent_name}${TAB}x#{b:pane_current_path}${TAB}x#{@claude_status_since}" 2>/dev/null |
+  while IFS="$TAB" read -r wid sess widx wname cmd title cname repo act; do
     # list-panes emits panes in index order, so the first line per window id
     # is the first pane.
     [[ "$wid" == "$prev" ]] && continue
     prev="$wid"
     sess="${sess#x}"; widx="${widx#x}"; wname="${wname#x}"
     cmd="${cmd#x}"; title="${title#x}"; cname="${cname#x}"; repo="${repo#x}"
+    act="${act#x}"
     [[ -n "$filter" && "$sess" != "$filter" ]] && continue
     case "$cmd" in claude*|opencode*) ;; *) continue ;; esac
     # Session title cleanup: OpenCode prefixes "OC | " (and often markdown
@@ -110,6 +113,24 @@ run_inventory() { # run_inventory [session]
       label="$glyph $cname"
     else
       label="$glyph ${repo:-$sess}"
+    fi
+    # Time since the last state change (@claude_status_since, stamped on
+    # every icon rename), appended to the name line. #{window_activity} is
+    # useless here: agent TUIs redraw constantly, so it is always "now".
+    # Working windows are active right now, a duration there is noise.
+    if [[ "$key" != 2 && "$act" =~ ^[0-9]+$ ]]; then
+      delta=$(( now - act ))
+      (( delta < 0 )) && delta=0
+      if (( delta >= 86400 )); then
+        idle=$(( delta / 86400 )); idle="$idle day$( (( idle > 1 )) && printf s )"
+      elif (( delta >= 3600 )); then
+        idle=$(( delta / 3600 )); idle="$idle hour$( (( idle > 1 )) && printf s )"
+      elif (( delta >= 60 )); then
+        idle=$(( delta / 60 )); idle="$idle minute$( (( idle > 1 )) && printf s )"
+      else
+        idle="now"
+      fi
+      label="$label ($idle)"
     fi
     # All six output fields are non-empty by construction (pane_title
     # defaults to the hostname, but guard anyway), so plain tab-separation
@@ -370,6 +391,7 @@ if [[ "$STATE" == "clear" ]]; then
     tmux set-option -w -t "$TMUX_PANE" -u @claude_status_autorename
   fi
   tmux set-option -w -t "$TMUX_PANE" -u @claude_status_gen 2>/dev/null || true
+  tmux set-option -w -t "$TMUX_PANE" -u @claude_status_since 2>/dev/null || true
   exit 0
 fi
 
@@ -383,6 +405,9 @@ fi
 NEW_NAME="$CIRCLE$BASE"
 if [[ "$NEW_NAME" != "$WINDOW_NAME" ]]; then
   tmux rename-window -t "$TMUX_PANE" "$NEW_NAME"
+  # Stamp the state-change time for the picker's idle duration. Only on a
+  # real transition: a re-fired identical state keeps the original stamp.
+  tmux set-option -w -t "$TMUX_PANE" @claude_status_since "$(date +%s)"
 fi
 
 # Arm the watcher that swaps the idle icon for the paused one after the
